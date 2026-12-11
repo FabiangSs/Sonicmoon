@@ -91,59 +91,6 @@ class JamesDspLocalEngine(context: Context, callbacks: JamesDspWrapper.JamesDspC
         return JamesDspWrapper.setLimiter(handle, threshold, release) and JamesDspWrapper.setPostGain(handle, postGain)
     }
 
-    override fun setReverb(enable: Boolean, preset: Int): Boolean
-    {
-        return JamesDspWrapper.setReverb(handle, enable, preset)
-    }
-
-    override fun setCrossfeed(enable: Boolean, mode: Int): Boolean
-    {
-        return JamesDspWrapper.setCrossfeed(handle, enable, mode, 0, 0)
-    }
-
-    override fun setCrossfeedCustom(enable: Boolean, fcut: Int, feed: Int): Boolean
-    {
-        return JamesDspWrapper.setCrossfeed(handle, enable, 99, fcut, feed)
-    }
-
-    override fun setBassBoost(enable: Boolean, maxGain: Float): Boolean
-    {
-        return JamesDspWrapper.setBassBoost(handle, enable, maxGain)
-    }
-
-    override fun setStereoEnhancement(enable: Boolean, level: Float): Boolean
-    {
-        return JamesDspWrapper.setStereoEnhancement(handle, enable, level)
-    }
-
-    override fun setVacuumTube(enable: Boolean, level: Float): Boolean
-    {
-        return JamesDspWrapper.setVacuumTube(handle, enable, level)
-    }
-
-    override fun setMultiEqualizerInternal(
-        enable: Boolean,
-        filterType: Int,
-        interpolationMode: Int,
-        bands: DoubleArray
-    ): Boolean {
-        return JamesDspWrapper.setMultiEqualizer(handle, enable, filterType, interpolationMode, bands)
-    }
-
-    override fun setCompanderInternal(
-        enable: Boolean,
-        timeConstant: Float,
-        granularity: Int,
-        tfTransforms: Int,
-        bands: DoubleArray
-    ): Boolean {
-        return JamesDspWrapper.setCompander(handle, enable, timeConstant, granularity, tfTransforms, bands)
-    }
-
-    override fun setVdcInternal(enable: Boolean, vdc: String): Boolean {
-        return JamesDspWrapper.setVdc(handle, enable, vdc)
-    }
-
     override fun setConvolverInternal(
         enable: Boolean,
         impulseResponse: FloatArray,
@@ -155,17 +102,12 @@ class JamesDspLocalEngine(context: Context, callbacks: JamesDspWrapper.JamesDspC
         return JamesDspWrapper.setConvolver(handle, enable, impulseResponse, irChannels, irFrames)
     }
 
-    override fun setGraphicEqInternal(enable: Boolean, bands: String): Boolean {
-        return JamesDspWrapper.setGraphicEq(handle, enable, bands)
-    }
-
     override fun setLiveprogInternal(enable: Boolean, name: String, script: String): Boolean {
         return JamesDspWrapper.setLiveprog(handle, enable, name, script)
     }
 
     // Feature support
     override fun supportsEelVmAccess(): Boolean { return true }
-    override fun supportsCustomCrossfeed(): Boolean { return true }
 
     // EEL VM utilities
     override fun enumerateEelVariables(): ArrayList<EelVmVariable>

@@ -37,6 +37,25 @@ jobs:
       - name: Clone repo
         uses: actions/checkout@v4
 
+      - name: Verify FX scope
+        run: |
+          set -e
+          removed_xml="app/src/main/res/xml/dsp_bass_preferences.xml app/src/main/res/xml/dsp_compander_preferences.xml app/src/main/res/xml/dsp_crossfeed_preferences.xml app/src/main/res/xml/dsp_ddc_preferences.xml app/src/main/res/xml/dsp_equalizer_preferences.xml app/src/main/res/xml/dsp_graphiceq_preferences.xml app/src/main/res/xml/dsp_parametriceq_preferences.xml app/src/main/res/xml/dsp_reverb_preferences.xml app/src/main/res/xml/dsp_stereowide_preferences.xml app/src/main/res/xml/dsp_tube_preferences.xml"
+          for f in $removed_xml; do
+            if [ -e "$f" ]; then
+              echo "Extra FX preference is back: $f"
+              exit 1
+            fi
+          done
+          dsp="app/src/main/java/me/timschneeberger/rootlessjamesdsp/fragment/DspFragment.kt"
+          expected="R.xml.dsp_convolver_preferences R.xml.dsp_liveprog_preferences R.xml.dsp_output_control_preferences"
+          actual=$(grep -o 'R.xml.dsp_[a-z_]*' "$dsp" | sort -u | tr '\n' ' ' | sed 's/ $//')
+          if [ "$actual" != "$expected" ]; then
+            echo "Unexpected DSP preference groups: $actual"
+            exit 1
+          fi
+          echo "FX scope OK: convolver, liveprog, output control"
+
       - name: Validate Gradle Wrapper
         uses: gradle/wrapper-validation-action@v3
 
