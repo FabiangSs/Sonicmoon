@@ -460,6 +460,11 @@ class RootlessAudioProcessorService : BaseAudioProcessorService() {
             engine.sampleRate = sampleRate.toFloat()
         }
 
+        // Prepare the native engine for this block size before the audio thread
+        // starts, so it never allocates in the audio callback. The native side
+        // gets a frame count, not the interleaved sample count.
+        engine.setBlockSize(bufferSize / 2)
+
         // TODO Move all audio-related code to C++
         recorderThread = Thread {
             try {
@@ -612,12 +617,17 @@ class RootlessAudioProcessorService : BaseAudioProcessorService() {
 
         Timber.d("Using buffer size $bufferSize")
 
-        return AudioTrack.Builder()
+        val builder = AudioTrack.Builder()
             .setAudioFormat(format)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setAudioAttributes(attributesBuilder.build())
             .setBufferSizeInBytes(bufferSize)
-            .build()
+
+        sdkAbove(Build.VERSION_CODES.O) {
+            builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+        }
+
+        return builder.build()
     }
 
     @SuppressLint("MissingPermission")

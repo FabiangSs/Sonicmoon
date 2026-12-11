@@ -1,5 +1,6 @@
 void NSEEL_HOSTSTUB_EnterMutex() { }
 void NSEEL_HOSTSTUB_LeaveMutex() { }
+#include <time.h>
 #include "../jdsp_header.h"
 void LiveProgConstructor(JamesDSPLib *jdsp)
 {
@@ -95,60 +96,91 @@ const char* checkErrorCode(int errCode)
 }
 int LiveProgStringParser(JamesDSPLib *jdsp, char *eelCode)
 {
+	long long strLen;
+	const char *initSegment;
+	const char *processSegment;
+	char *codeTextInit = 0;
+	char *codeTextProcess = 0;
+	int errorMsg = 1;
+	int result;
+
+	/* Compiling replaces the EEL VM state that the audio thread executes. Stop
+	 * the audio thread from entering on an atomic gate and wait until it leaves,
+	 * so the audio path itself never takes a mutex. */
 	jdsp_lock(jdsp);
-	long long strLen = (long long)strlen(eelCode);
-	const char *initSegment = strstr(eelCode, "@init");
+	__atomic_store_n(&jdsp->eelUpdating, 1, __ATOMIC_RELEASE);
+	while (__atomic_load_n(&jdsp->eelInProcess, __ATOMIC_ACQUIRE) != 0)
+	{
+		struct timespec req;
+		req.tv_sec = 0;
+		req.tv_nsec = 500000; /* 0.5 ms */
+		nanosleep(&req, NULL);
+	}
+
+	strLen = (long long)strlen(eelCode);
+	initSegment = strstr(eelCode, "@init");
 	if (!initSegment)
 	{
-		jdsp_unlock(jdsp);
-		return 0;
+		result = 0;
+		goto done;
 	}
-	else
-		initSegment += 6;
-	const char *processSegment = strstr(eelCode, "@sample");
+	initSegment += 6;
+	processSegment = strstr(eelCode, "@sample");
 	if (!processSegment)
 	{
-		jdsp_unlock(jdsp);
-		return -2;
+		result = -2;
+		goto done;
 	}
-	else
-		processSegment += 8;
-	char *codeTextInit = (char*)malloc(strLen * sizeof(char));
-	char *codeTextProcess = (char*)malloc(strLen * sizeof(char));
+	processSegment += 8;
+
+	codeTextInit = (char*)malloc(strLen * sizeof(char));
+	codeTextProcess = (char*)malloc(strLen * sizeof(char));
+	if (!codeTextInit || !codeTextProcess)
+	{
+		result = -1;
+		goto done;
+	}
 	memset(codeTextInit, 0, strLen * sizeof(char));
 	memset(codeTextProcess, 0, strLen * sizeof(char));
-	int errorMsg = 1;
-	if (initSegment && processSegment)
+	if (initSegment < processSegment)
 	{
-		if (initSegment < processSegment)
-		{
-			long long cpyLen = processSegment - initSegment - (8 + 1);
-			if (cpyLen > 0)
-				strncpy(codeTextInit, initSegment, cpyLen);
-			if (processSegment - eelCode < strLen)
-			{
-				strcpy(codeTextProcess, processSegment);
-			}
-			errorMsg = LiveProgLoadCode(jdsp, codeTextInit, codeTextProcess);
-		}
-		else
-		{
-			strcpy(codeTextInit, initSegment);
-			long long cpyLen = initSegment - processSegment - (6 + 1);
-			if (cpyLen > 0)
-				strncpy(codeTextProcess, processSegment, cpyLen);
-			errorMsg = LiveProgLoadCode(jdsp, codeTextInit, codeTextProcess);
-		}
+		long long cpyLen = processSegment - initSegment - (8 + 1);
+		if (cpyLen > 0)
+			strncpy(codeTextInit, initSegment, cpyLen);
+		if (processSegment - eelCode < strLen)
+			strcpy(codeTextProcess, processSegment);
+		errorMsg = LiveProgLoadCode(jdsp, codeTextInit, codeTextProcess);
 	}
+	else
+	{
+		strcpy(codeTextInit, initSegment);
+		long long cpyLen = initSegment - processSegment - (6 + 1);
+		if (cpyLen > 0)
+			strncpy(codeTextProcess, processSegment, cpyLen);
+		errorMsg = LiveProgLoadCode(jdsp, codeTextInit, codeTextProcess);
+	}
+	result = errorMsg;
+
+done:
 	free(codeTextInit);
 	free(codeTextProcess);
+	__atomic_store_n(&jdsp->eelUpdating, 0, __ATOMIC_RELEASE);
 	jdsp_unlock(jdsp);
-	return errorMsg;
+	return result;
 }
 void LiveProgProcess(JamesDSPLib *jdsp, size_t n)
 {
 	LiveProg *eel = &jdsp->eel;
-    if (eel->compileSucessfully && eel->active)
+	/* Lock-free handshake with the compiler thread. */
+	if (__atomic_load_n(&jdsp->eelUpdating, __ATOMIC_ACQUIRE))
+		return;
+	__atomic_add_fetch(&jdsp->eelInProcess, 1, __ATOMIC_ACQ_REL);
+	if (__atomic_load_n(&jdsp->eelUpdating, __ATOMIC_ACQUIRE))
+	{
+		__atomic_sub_fetch(&jdsp->eelInProcess, 1, __ATOMIC_ACQ_REL);
+		return;
+	}
+    if (eel->compileSucessfully && __atomic_load_n(&eel->active, __ATOMIC_RELAXED))
 	{
 		for (size_t i = 0; i < n; i++)
 		{
@@ -167,4 +199,5 @@ void LiveProgProcess(JamesDSPLib *jdsp, size_t n)
 				jdsp->tmpBuffer[1][i] = (float)*eel->input2;
 		}
 	}
+	__atomic_sub_fetch(&jdsp->eelInProcess, 1, __ATOMIC_ACQ_REL);
 }
