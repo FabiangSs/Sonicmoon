@@ -211,6 +211,18 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setSamplingRate
     JamesDSPSetSampleRate(dsp, sample_rate, force_refresh);
 }
 
+extern "C"
+JNIEXPORT void JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setBlockSize(JNIEnv *env,
+                                                                                 jobject obj,
+                                                                                 jlong self,
+                                                                                 jint block_size)
+{
+    DECLARE_DSP_V
+    if (block_size > 0)
+        JamesDSPSetBlockSize(dsp, (size_t)block_size);
+}
+
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_isHandleValid(JNIEnv *env, jobject obj, jlong self)
@@ -233,11 +245,15 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_processInt16(JN
     if(offset < 0)
         offset = 0;
 
-    auto input = env->GetShortArrayElements(inputObj, nullptr);
-    auto output = env->GetShortArrayElements(outputObj, nullptr);
-    dsp->processInt16Multiplexd(dsp, input + offset, output, inputLength / 2);
-    env->ReleaseShortArrayElements(inputObj, input, JNI_ABORT);
-    env->ReleaseShortArrayElements(outputObj, output, 0);
+    /* Pin both arrays so the DSP works directly on the Java heap (no copy). */
+    auto input = (jshort*)env->GetPrimitiveArrayCritical(inputObj, nullptr);
+    auto output = (jshort*)env->GetPrimitiveArrayCritical(outputObj, nullptr);
+    if (input != nullptr && output != nullptr)
+        dsp->processInt16Multiplexd(dsp, input + offset, output, inputLength / 2);
+    if (output != nullptr)
+        env->ReleasePrimitiveArrayCritical(outputObj, output, 0);
+    if (input != nullptr)
+        env->ReleasePrimitiveArrayCritical(inputObj, input, JNI_ABORT);
 }
 
 extern "C"
@@ -313,20 +329,23 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_processFloat(JN
     if(offset < 0)
         offset = 0;
 
-    auto input = env->GetFloatArrayElements(inputObj, nullptr);
-    auto output = env->GetFloatArrayElements(outputObj, nullptr);
-
-    dsp->processFloatMultiplexd(dsp, input + offset, output, inputLength / 2);
-
-    env->ReleaseFloatArrayElements(inputObj, input, JNI_ABORT);
-    env->ReleaseFloatArrayElements(outputObj, output, 0);
+    /* Pin both arrays so the DSP works directly on the Java heap (no copy). */
+    auto input = (jfloat*)env->GetPrimitiveArrayCritical(inputObj, nullptr);
+    auto output = (jfloat*)env->GetPrimitiveArrayCritical(outputObj, nullptr);
+    if (input != nullptr && output != nullptr)
+        dsp->processFloatMultiplexd(dsp, input + offset, output, inputLength / 2);
+    if (output != nullptr)
+        env->ReleasePrimitiveArrayCritical(outputObj, output, 0);
+    if (input != nullptr)
+        env->ReleasePrimitiveArrayCritical(inputObj, input, JNI_ABORT);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setLimiter(JNIEnv *env, jobject obj, jlong self, jfloat threshold, jfloat release)
 {
     DECLARE_DSP_B
-    JLimiterSetCoefficients(dsp, threshold, release);
+    /* Queued and applied on the audio thread; no data race on limiter state. */
+    JamesDSPSetLimiter(dsp, threshold, release);
     return true;
 }
 
@@ -722,7 +741,7 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_freezeLiveprogE
                                                                                         jboolean freeze)
 {
     DECLARE_DSP_V
-    dsp->eel.active = !freeze;
+    __atomic_store_n(&dsp->eel.active, freeze ? 0 : 1, __ATOMIC_RELEASE);
     LOGD("JamesDspWrapper::freezeLiveprogExecution: Liveprog execution has been %s", (freeze ? "frozen" : "resumed"));
 }
 

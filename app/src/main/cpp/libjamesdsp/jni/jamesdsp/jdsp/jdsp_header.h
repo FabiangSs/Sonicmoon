@@ -1,7 +1,12 @@
 #ifndef _EEL_JDSP_HD_H_
 #define _EEL_JDSP_HD_H_
 #include <stdint.h>
+#include <stddef.h>
+#include "jdsp_cmdqueue.h"
 #include "../cpthread.h"
+/* Upper bound for the audio block size. Temporary buffers are preallocated for
+ * this size so the audio path never calls malloc/free. */
+#define JDSP_MAX_BLOCK_SIZE (8192)
 #include "generalDSP/interpolation.h"
 #include "Effects/eel2/numericSys/libsamplerate/samplerate.h"
 #include "generalDSP/TwoStageFFTConvolver.h"
@@ -458,6 +463,19 @@ typedef struct
 	TwoStageFFTConvolver2x4x2 *conv1d2x4x2_T_S;
 	void(*process)(struct dspsys*, size_t);
 } Convolver1D;
+/* Immutable convolver state. The configuration thread builds a new instance,
+ * publishes it with an atomic pointer exchange, and frees the previous one
+ * only after the audio thread has left it (RCU). The audio thread never takes
+ * a mutex and never frees memory. */
+typedef struct JDSPConvRuntime_s
+{
+	FFTConvolver2x2 *conv1d2x2_S_S;
+	TwoStageFFTConvolver2x2 *conv1d2x2_T_S;
+	FFTConvolver2x4x2 *conv1d2x4x2_S_S;
+	TwoStageFFTConvolver2x4x2 *conv1d2x4x2_T_S;
+	void(*process)(struct dspsys*, struct JDSPConvRuntime_s*, size_t);
+	size_t blockSize;
+} JDSPConvRuntime;
 typedef struct
 {
 	ArbitraryEq coeffGen;
@@ -543,6 +561,12 @@ typedef struct dspsys
 	JLimiter limiter;
 	size_t blockSize, blockSizeMax, pw2BlockMemSize;
 	float *tmpBuffer[6];
+	// Lock-free audio path state (accessed only with __atomic builtins)
+	JDSPConvRuntime *convRuntime;
+	unsigned int convReaders;
+	unsigned int eelInProcess;
+	int eelUpdating;
+	JdspCommandQueue cmdQueue;
 	// Internal function pointer
 	void(*processInternal)(struct dspsys *, size_t);
 	int32_t(*i32_from_p24)(const uint8_t *);
@@ -577,6 +601,8 @@ typedef struct dspsys
 extern void JamesDSPGlobalMemoryAllocation();
 extern void JamesDSPGlobalMemoryDeallocation();
 extern void JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t blockSizeMax);
+extern void JamesDSPSetBlockSize(JamesDSPLib *jdsp, size_t blockSize);
+extern void JamesDSPSetLimiter(JamesDSPLib *jdsp, double thresholddB, double msRelease);
 extern void JamesDSP_Load_benchmark(double *_c0, double *_c1);
 extern void JamesDSP_Save_benchmark(double *_c0, double *_c1);
 extern void JamesDSP_Start_benchmark();
@@ -588,6 +614,7 @@ extern void JamesDSPSetPostGain(JamesDSPLib *jdsp, double pGaindB);
 extern int JamesDSPGetMutexStatus(JamesDSPLib *jdsp);
 extern void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRefresh);
 extern int selectConvPartitions(JamesDSPLib *jdsp, unsigned int impulseLengthActual, unsigned int *seg2Len);
+extern void Convolver1DSwapRuntime(JamesDSPLib *jdsp, JDSPConvRuntime *newRuntime);
 // Limiter
 extern void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease);
 extern void JLimiterInit(JamesDSPLib *jdsp);

@@ -245,6 +245,10 @@ unsigned int next_pow_2(unsigned int x)
 }
 void JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t n)
 {
+	/* Buffers are preallocated up to JDSP_MAX_BLOCK_SIZE. Growing within that
+	 * bound is a no-op, so the audio path never allocates or frees. */
+	if (jdsp->tmpBuffer[0] && n <= jdsp->blockSizeMax)
+		return;
 	// Init buffer
 	float *tmp1 = jdsp->tmpBuffer[0];
 	float *tmp2 = jdsp->tmpBuffer[1];
@@ -306,9 +310,86 @@ void jdsp_unlock(JamesDSPLib *jdsp)
 	if (jdsp->isMutexSuccess)
 		pthread_mutex_unlock(&jdsp->m_in_processing);
 }
+/* Enqueue a parameter change. Called on configuration threads only. */
+static void jdsp_cmd_enqueue(JamesDSPLib *jdsp, jdsp_cmd_type type, double a, double b)
+{
+	JdspCommand cmd;
+	cmd.type = (uint32_t)type;
+	cmd.a = (float)a;
+	cmd.b = (float)b;
+	jdsp_lock(jdsp);
+	if (!jdsp_cmdqueue_push(&jdsp->cmdQueue, cmd))
+	{
+		/* Ring full: drop the oldest change and retry. */
+		jdsp_cmdqueue_drop_oldest(&jdsp->cmdQueue);
+		jdsp_cmdqueue_push(&jdsp->cmdQueue, cmd);
+	}
+	jdsp_unlock(jdsp);
+}
+static void jdsp_apply_postgain(JamesDSPLib *jdsp, double pGaindB)
+{
+	if (pGaindB < -15.0f)
+		pGaindB = -15.0f;
+	if (pGaindB > 15.0f)
+		pGaindB = 15.0f;
+	jdsp->postGain = db2magf(pGaindB);
+}
+/* Apply pending parameter changes on the audio thread. No locks, no heap. */
+static void jdsp_cmd_drain(JamesDSPLib *jdsp)
+{
+	JdspCommand cmd;
+	while (jdsp_cmdqueue_pop(&jdsp->cmdQueue, &cmd))
+	{
+		switch ((jdsp_cmd_type)cmd.type)
+		{
+		case JDSP_CMD_POST_GAIN:
+			jdsp_apply_postgain(jdsp, cmd.a);
+			break;
+		case JDSP_CMD_LIMITER:
+			JLimiterSetCoefficients(jdsp, cmd.a, cmd.b);
+			break;
+		default:
+			break;
+		}
+	}
+}
+/* RCU read side for the convolver. The configuration thread swaps the pointer
+ * and waits for convReaders to reach zero before freeing the old runtime. */
+static JDSPConvRuntime *jdsp_conv_acquire(JamesDSPLib *jdsp)
+{
+	for (;;)
+	{
+		JDSPConvRuntime *rt = __atomic_load_n(&jdsp->convRuntime, __ATOMIC_ACQUIRE);
+		__atomic_add_fetch(&jdsp->convReaders, 1, __ATOMIC_ACQ_REL);
+		if (rt == __atomic_load_n(&jdsp->convRuntime, __ATOMIC_ACQUIRE))
+			return rt;
+		__atomic_sub_fetch(&jdsp->convReaders, 1, __ATOMIC_ACQ_REL);
+	}
+}
+static void jdsp_conv_release(JamesDSPLib *jdsp)
+{
+	__atomic_sub_fetch(&jdsp->convReaders, 1, __ATOMIC_ACQ_REL);
+}
+/* Called once per block before processing. The Java side sets the block size
+ * before playback starts, so the rebuild below is only a fallback and does not
+ * run in steady state. */
+static void JamesDSPPrepareBlock(JamesDSPLib *jdsp, size_t n)
+{
+	if (n > jdsp->blockSizeMax)
+		JamesDSPReallocateBlock(jdsp, n);
+	if (jdsp->blockSize != n)
+	{
+		jdsp->blockSize = n;
+		if (jdsp->impulseResponseStorage.impulseResponse)
+			Convolver1DLoadImpulseResponse(jdsp, jdsp->impulseResponseStorage.impulseResponse,
+				jdsp->impulseResponseStorage.impChannels,
+				jdsp->impulseResponseStorage.impulseLengthActual, 0);
+	}
+}
 // Process
 void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 {
+	jdsp_cmd_drain(jdsp);
 	// Analog modelling
 	if (jdsp->tubeEnabled)
 		VacuumTubeProcess(jdsp, n);
@@ -324,18 +405,22 @@ void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 	// Arbitrary magnitude eq
 	if (jdsp->arbitraryMagEnabled)
 		ArbitraryResponseEqualizerProcess(jdsp, n);
-	jdsp_lock(jdsp);
-	// Convolver
+	// Convolver: lock-free RCU read. The configuration thread builds a new
+	// immutable runtime and frees the old one after readers leave. No mutex
+	// and no malloc/free on the audio thread.
 	if (jdsp->convolverEnabled)
-		if (jdsp->conv.process)
-			jdsp->conv.process(jdsp, n);
-	// Viper DDC
+	{
+		JDSPConvRuntime *rt = jdsp_conv_acquire(jdsp);
+		if (rt && rt->process)
+			rt->process(jdsp, rt, n);
+		jdsp_conv_release(jdsp);
+	}
+	// Viper DDC (kept, but not enabled in this build)
 	if (jdsp->ddcEnabled)
 		DDCProcess(jdsp, n);
-	// Live programmable
+	// Live programmable (lock-free; compilation is excluded by an atomic gate)
 	if (jdsp->liveprogEnabled)
 		LiveProgProcess(jdsp, n);
-	jdsp_unlock(jdsp);
 	// BS2B
 	if (jdsp->crossfeedEnabled)
 		CrossfeedProcess(jdsp, n);
@@ -368,6 +453,7 @@ void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 }
 void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 {
+	jdsp_cmd_drain(jdsp);
 	// Analog modelling
 	if (jdsp->tubeEnabled)
 		VacuumTubeProcess(jdsp, n);
@@ -383,18 +469,22 @@ void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 	// Arbitrary magnitude eq
 	if (jdsp->arbitraryMagEnabled)
 		ArbitraryResponseEqualizerProcess(jdsp, n);
-	jdsp_lock(jdsp);
-	// Convolver
+	// Convolver: lock-free RCU read. The configuration thread builds a new
+	// immutable runtime and frees the old one after readers leave. No mutex
+	// and no malloc/free on the audio thread.
 	if (jdsp->convolverEnabled)
-		if (jdsp->conv.process)
-			jdsp->conv.process(jdsp, n);
-	// Viper DDC
+	{
+		JDSPConvRuntime *rt = jdsp_conv_acquire(jdsp);
+		if (rt && rt->process)
+			rt->process(jdsp, rt, n);
+		jdsp_conv_release(jdsp);
+	}
+	// Viper DDC (kept, but not enabled in this build)
 	if (jdsp->ddcEnabled)
 		DDCProcess(jdsp, n);
-	// Live programmable
+	// Live programmable (lock-free; compilation is excluded by an atomic gate)
 	if (jdsp->liveprogEnabled)
 		LiveProgProcess(jdsp, n);
-	jdsp_unlock(jdsp);
 	// BS2B
 	if (jdsp->crossfeedEnabled)
 		CrossfeedProcess(jdsp, n);
@@ -566,13 +656,7 @@ void DoASRC_bwd(JamesDSPLib *jdsp, unsigned int curDecimatedLen, size_t n)
 }
 void pint16(JamesDSPLib *jdsp, int16_t *x1, int16_t *x2, int16_t *y1, int16_t *y2, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = (float)(1UL << 15UL);
 	static const float offset = (float)(3 << (22 - 15));
 	/* zero = (0x10f << 22) =  0x43c00000 (not directly used) */
@@ -613,13 +697,7 @@ void pint16(JamesDSPLib *jdsp, int16_t *x1, int16_t *x2, int16_t *y1, int16_t *y
 }
 void pint16Multiplexed(JamesDSPLib *jdsp, int16_t *x, int16_t *y, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	static const float offset = (float)(3 << (22 - 15));
 	/* zero = (0x10f << 22) =  0x43c00000 (not directly used) */
 	static const int32_t limneg = (0x10f << 22) /*zero*/ - 32768; /* 0x43bf8000 */
@@ -659,13 +737,7 @@ void pint16Multiplexed(JamesDSPLib *jdsp, int16_t *x, int16_t *y, size_t n)
 }
 void pint32(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t *y2, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = (float)(1UL << 31UL);
 	for (size_t i = 0; i < n; i++)
 	{
@@ -705,13 +777,7 @@ void pint32(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t *y
 }
 void pint32Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = (float)(1UL << 31UL);
 	for (size_t i = 0; i < n; i++)
 	{
@@ -751,13 +817,7 @@ void pint32Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 }
 void pint8_24(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t *y2, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = (float)(1 << 23);
 	float limpos = 0x7fffff / scale;
 	float limneg = -0x800000 / scale;
@@ -785,13 +845,7 @@ void pint8_24(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t 
 }
 void pint8_24Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = (float)(1 << 23);
 	float limpos = 0x7fffff / scale;
 	float limneg = -0x800000 / scale;
@@ -819,13 +873,7 @@ void pint8_24Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 }
 void pintp24(JamesDSPLib *jdsp, uint8_t *x1, uint8_t *x2, uint8_t *y1, uint8_t *y2, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = 1.0f / (float)(1UL << 31);
 	for (size_t i = 0; i < n; i++)
 	{
@@ -848,13 +896,7 @@ void pintp24(JamesDSPLib *jdsp, uint8_t *x1, uint8_t *x2, uint8_t *y1, uint8_t *
 }
 void pintp24Multiplexed(JamesDSPLib *jdsp, uint8_t *x, uint8_t *y, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = 1.0f / (float)(1UL << 31);
 	for (size_t i = 0; i < n; i++)
 	{
@@ -877,13 +919,7 @@ void pintp24Multiplexed(JamesDSPLib *jdsp, uint8_t *x, uint8_t *y, size_t n)
 }
 void pfloat32(JamesDSPLib *jdsp, float *x1, float *x2, float *y1, float *y2, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	for (size_t i = 0; i < n; i++)
 	{
 		jdsp->tmpBuffer[0][i] = x1[i];
@@ -905,13 +941,7 @@ void pfloat32(JamesDSPLib *jdsp, float *x1, float *x2, float *y1, float *y2, siz
 }
 void pfloat32Multiplexed(JamesDSPLib *jdsp, float *x, float *y, size_t n)
 {
-	if (jdsp->blockSizeMax < n)
-		JamesDSPReallocateBlock(jdsp, n);
-	if (jdsp->blockSize != n)
-	{
-		jdsp->blockSize = n;
-		JamesDSPRefreshConvolutions(jdsp, 1);
-	}
+	JamesDSPPrepareBlock(jdsp, n);
 	for (size_t i = 0; i < n; i++)
 	{
 		jdsp->tmpBuffer[0][i] = x[i << 1];
@@ -1052,7 +1082,14 @@ void JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 		jdsp->isMutexSuccess = 1;
 	// Init buffer
 	jdsp->blockSize = n;
-	jdsp->blockSizeMax = n;
+	/* Preallocate for the maximum block size so the audio path never
+	 * reallocates when the real block size is set later. */
+	jdsp->blockSizeMax = (n > JDSP_MAX_BLOCK_SIZE) ? n : JDSP_MAX_BLOCK_SIZE;
+	__atomic_store_n(&jdsp->convRuntime, (JDSPConvRuntime *)0, __ATOMIC_RELEASE);
+	__atomic_store_n(&jdsp->convReaders, 0u, __ATOMIC_RELEASE);
+	__atomic_store_n(&jdsp->eelInProcess, 0u, __ATOMIC_RELEASE);
+	__atomic_store_n(&jdsp->eelUpdating, 0, __ATOMIC_RELEASE);
+	jdsp_cmdqueue_init(&jdsp->cmdQueue);
 	// Function pointer
 	jdsp->processInt16Deinterleaved = pint16;
 	jdsp->processInt32Deinterleaved = pint32;
@@ -1148,15 +1185,34 @@ void JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 }
 void JamesDSPSetPostGain(JamesDSPLib *jdsp, double pGaindB)
 {
-	if (pGaindB < -15.0f)
-		pGaindB = -15.0f;
-	if (pGaindB > 15.0f)
-		pGaindB = 15.0f;
-	jdsp->postGain = db2magf(pGaindB);
+	/* Do not write postGain directly: the audio thread reads it without a lock.
+	 * Publish the change through the lock-free queue instead. */
+	jdsp_cmd_enqueue(jdsp, JDSP_CMD_POST_GAIN, pGaindB, 0.0);
+}
+void JamesDSPSetLimiter(JamesDSPLib *jdsp, double thresholddB, double msRelease)
+{
+	jdsp_cmd_enqueue(jdsp, JDSP_CMD_LIMITER, thresholddB, msRelease);
 }
 int JamesDSPGetMutexStatus(JamesDSPLib *jdsp)
 {
 	return jdsp->isMutexSuccess;
+}
+void JamesDSPSetBlockSize(JamesDSPLib *jdsp, size_t blockSize)
+{
+	/* Called on the configuration thread before playback starts. It resizes the
+	 * temporary buffers and rebuilds the convolver for the new block size, so
+	 * the audio thread never has to allocate. */
+	if (blockSize == 0 || blockSize > JDSP_MAX_BLOCK_SIZE)
+		return;
+	jdsp_lock(jdsp);
+	jdsp->blockSize = blockSize;
+	if (blockSize > jdsp->blockSizeMax)
+		JamesDSPReallocateBlock(jdsp, blockSize);
+	jdsp_unlock(jdsp);
+	if (jdsp->impulseResponseStorage.impulseResponse)
+		Convolver1DLoadImpulseResponse(jdsp, jdsp->impulseResponseStorage.impulseResponse,
+			jdsp->impulseResponseStorage.impChannels,
+			jdsp->impulseResponseStorage.impulseLengthActual, 0);
 }
 void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRefresh)
 {

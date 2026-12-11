@@ -21,6 +21,13 @@ class JamesDspLocalEngine(context: Context, callbacks: JamesDspWrapper.JamesDspC
         get() = super.sampleRate
     override var enabled: Boolean = true
 
+    // Set the block size before playback so the native convolver is rebuilt
+    // off the audio thread (no malloc/free in the audio path).
+    fun setBlockSize(frames: Int) {
+        if (handle != 0L)
+            JamesDspWrapper.setBlockSize(handle, frames)
+    }
+
     init {
         if(BenchmarkManager.hasBenchmarksCached())
             BenchmarkManager.loadBenchmarksFromCache()
