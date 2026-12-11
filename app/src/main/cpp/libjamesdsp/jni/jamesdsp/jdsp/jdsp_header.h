@@ -35,11 +35,30 @@ extern void fhtsinHalfTblFloat(float *dst, unsigned int n);
 extern void LLdiscreteHartleyFloat(float *A, const int nPoints, const float *sinTab);
 extern double randXorshift(uint64_t s[2]);
 // Misc end
+/* Output limiter: 3 ms lookahead, 4x true-peak detection and smooth release.
+ * The delay line is fixed size, so the audio thread never allocates. */
+#define JDSP_LIMITER_LOOKAHEAD_MS (3.0)
+#define JDSP_LIMITER_MAX_LOOKAHEAD (4096)
+#define JDSP_LIMITER_TP_HISTORY (4)
+
 typedef struct
 {
-	float threshold;
-	float relCoef;
-	float envOverThreshold;
+	float threshold;      /* linear ceiling */
+	float relCoef;        /* release one-pole coefficient */
+	float attackCoef;     /* gain smoothing coefficient (lookahead / 6) */
+	float gain;           /* smoothed gain applied to the delayed signal */
+	float delayL[JDSP_LIMITER_MAX_LOOKAHEAD];
+	float delayR[JDSP_LIMITER_MAX_LOOKAHEAD];
+	unsigned int delayPos;
+	unsigned int lookahead; /* delay length in samples */
+	float tpL[JDSP_LIMITER_TP_HISTORY]; /* 4x true-peak history */
+	float tpR[JDSP_LIMITER_TP_HISTORY];
+	unsigned int tpPos;
+	/* Monotonic deque: maximum true peak of the lookahead window */
+	float winPeak[JDSP_LIMITER_MAX_LOOKAHEAD + 1];
+	uint64_t winIndex[JDSP_LIMITER_MAX_LOOKAHEAD + 1];
+	unsigned int winHead, winTail;
+	uint64_t sampleCount;
 } JLimiter;
 #define FFTSIZE_DRS (8192)
 #define ANALYSIS_OVERLAP_DRS_MAX (8)
@@ -618,6 +637,7 @@ extern void Convolver1DSwapRuntime(JamesDSPLib *jdsp, JDSPConvRuntime *newRuntim
 // Limiter
 extern void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease);
 extern void JLimiterInit(JamesDSPLib *jdsp);
+extern void JLimiterProcess(JamesDSPLib *jdsp, size_t n);
 // Compressor
 extern void CompressorConstructor(JamesDSPLib *jdsp);
 extern void CompressorDestructor(JamesDSPLib *jdsp);
