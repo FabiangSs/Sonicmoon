@@ -5,6 +5,7 @@
 #define THREAD
 #ifdef THREAD
 #include "../Effects/eel2/cpthread.h"
+#include <semaphore.h>
 enum pt_state
 {
 	NOTHING,
@@ -16,8 +17,7 @@ enum pt_state
 typedef struct
 {
 	enum pt_state state;
-	pthread_cond_t work_cond;
-	pthread_mutex_t work_mtx;
+	sem_t work_sem;
 	pthread_cond_t boss_cond;
 	pthread_mutex_t boss_mtx;
 	FFTConvolver1x1 *_tailConvolver;
@@ -28,8 +28,7 @@ typedef struct
 typedef struct
 {
 	enum pt_state state;
-	pthread_cond_t work_cond;
-	pthread_mutex_t work_mtx;
+	sem_t work_sem;
 	pthread_cond_t boss_cond;
 	pthread_mutex_t boss_mtx;
 	FFTConvolver2x4x2 *_tailConvolver;
@@ -40,8 +39,7 @@ typedef struct
 typedef struct
 {
 	enum pt_state state;
-	pthread_cond_t work_cond;
-	pthread_mutex_t work_mtx;
+	sem_t work_sem;
 	pthread_cond_t boss_cond;
 	pthread_mutex_t boss_mtx;
 	FFTConvolver2x2 *_tailConvolver;
@@ -52,8 +50,7 @@ typedef struct
 typedef struct
 {
 	enum pt_state state;
-	pthread_cond_t work_cond;
-	pthread_mutex_t work_mtx;
+	sem_t work_sem;
 	pthread_cond_t boss_cond;
 	pthread_mutex_t boss_mtx;
 	FFTConvolver1x2 *_tailConvolver;
@@ -77,6 +74,8 @@ typedef struct
 	float *_backgroundProcessingInput;
 	unsigned int _tailInputFill;
 	unsigned int _precalculatedPos;
+	/* Set by the audio thread if the background tail misses its deadline. */
+	int _backgroundDisabled;
 #ifdef THREAD
 	// Thread
 	pthread_t threads;
@@ -98,6 +97,8 @@ typedef struct
 	float *_backgroundProcessingInput[2];
 	unsigned int _tailInputFill;
 	unsigned int _precalculatedPos;
+	/* Set by the audio thread if the background tail misses its deadline. */
+	int _backgroundDisabled;
 #ifdef THREAD
 	// Thread
 	pthread_t threads;
@@ -119,6 +120,8 @@ typedef struct
 	float *_backgroundProcessingInput[2];
 	unsigned int _tailInputFill;
 	unsigned int _precalculatedPos;
+	/* Set by the audio thread if the background tail misses its deadline. */
+	int _backgroundDisabled;
 #ifdef THREAD
 	// Thread
 	pthread_t threads;
@@ -140,6 +143,8 @@ typedef struct
 	float *_backgroundProcessingInput;
 	unsigned int _tailInputFill;
 	unsigned int _precalculatedPos;
+	/* Set by the audio thread if the background tail misses its deadline. */
+	int _backgroundDisabled;
 #ifdef THREAD
 	// Thread
 	pthread_t threads;
