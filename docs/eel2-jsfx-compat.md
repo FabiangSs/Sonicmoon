@@ -2,7 +2,8 @@
 
 Sonicmoon uses the EEL2 interpreter that already ships with libjamesdsp
 (`app/src/main/cpp/libjamesdsp/jni/jamesdsp/jdsp/Effects/eel2/`). This document
-lists what works today, what was added, and what is still missing.
+lists what works today, what was added, and what is still missing. To write and
+build your own script, read [eel2-manual.md](eel2-manual.md).
 
 ## Sections
 
