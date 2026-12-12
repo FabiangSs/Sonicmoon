@@ -444,11 +444,18 @@ typedef struct
 	float diffStates[5];
 	float mix, minusMix, gain;
 } stereoEnhancement;
+#define LIVEPROG_SLIDERS 8
 typedef struct
 {
 	NSEEL_VMCTX vm;
 	NSEEL_CODEHANDLE codehandleInit, codehandleProcess;
-	float *vmFs, *input1, *input2;
+	NSEEL_CODEHANDLE codehandleSlider, codehandleBlock;
+	float *vmFs, *input1, *input2, *samplesBlock;
+	float *slider[LIVEPROG_SLIDERS];
+	float sliderDefault[LIVEPROG_SLIDERS];
+	float sliderPending[LIVEPROG_SLIDERS];
+	int sliderIndex[LIVEPROG_SLIDERS];
+	int sliderDirty;
 	int compileSucessfully;
     int active;
 } LiveProg;
@@ -712,6 +719,9 @@ extern int LiveProgStringParser(JamesDSPLib *jdsp, char *eelCode);
 extern void LiveProgEnable(JamesDSPLib *jdsp);
 extern void LiveProgDisable(JamesDSPLib *jdsp);
 extern void LiveProgProcess(JamesDSPLib *jdsp, size_t n);
+extern void LiveProgNotifySampleRate(JamesDSPLib *jdsp);
+extern int LiveProgSetSlider(JamesDSPLib *jdsp, int index, float value);
+extern float LiveProgGetSlider(JamesDSPLib *jdsp, int index);
 // DDC
 extern void DDCConstructor(JamesDSPLib *jdsp);
 extern void DDCDestructor(JamesDSPLib *jdsp);

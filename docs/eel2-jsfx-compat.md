@@ -1,0 +1,78 @@
+# EEL2 / JSFX compatibility in Sonicmoon
+
+Sonicmoon uses the EEL2 interpreter that already ships with libjamesdsp
+(`app/src/main/cpp/libjamesdsp/jni/jamesdsp/jdsp/Effects/eel2/`). This document
+lists what works today, what was added, and what is still missing.
+
+## Sections
+
+| Section | Status | Notes |
+|---|---|---|
+| `@init` | works | Runs once per load. The extension library is prepended here. |
+| `@slider` | works | Runs once after load and again at the next block after a slider change or a sample-rate change. |
+| `@block` | works | Runs once per block, before the sample loop. |
+| `@sample` | works | Runs once per sample. Required. |
+| `@serialize` | ignored | The text is dropped. No state saving yet. |
+| `@gfx` | ignored | No UI. |
+
+Old scripts with only `@init` and `@sample` behave exactly as before.
+
+## Variables
+
+| Name | Status |
+|---|---|
+| `srate` | works, updated on sample-rate change |
+| `samplesblock` | works, set before `@block` |
+| `spl0`, `spl1` | works |
+| `slider1` ... `slider8` | works |
+| `reg00` ... `reg99` | not registered |
+
+## Slider declarations
+
+JSFX style lines are parsed and removed before compilation:
+
+```
+slider1:0.5<0,1>Mix
+slider2:-6<-24,12>Gain (dB)
+```
+
+The default value is applied at load. The range and label are read but not
+used yet.
+
+## Memory and FFT
+
+Already present in the interpreter, no change needed:
+
+- memory blocks with `x[i]`, `x[i] = v`
+- `memcpy`, `memset`
+- `fft`, `ifft`, `fft_real`, `ifft_real`, `fft_permute`, `fft_ipermute`
+
+## Extension functions
+
+These are defined in every script by the host (in `@init`), so `@block` and
+`@sample` can call them:
+
+| Function | Meaning |
+|---|---|
+| `safe_tanh(x)` | soft clip, no overshoot |
+| `adaa(x)` | soft clip with half-sample interpolation, less aliasing |
+| `smooth_param(cur, target, ms)` | one-pole parameter smoothing in milliseconds |
+| `denorm_guard(x)` | maps tiny values to 0 |
+| `lerp(a, b, t)` | linear interpolation |
+| `db2lin(db)`, `lin2db(x)` | level conversion |
+| `true_peak(x)` | 4x true-peak estimate from the last four samples |
+| `onepole_lp(state, x, hz)` | one-pole low pass with external state |
+
+Notes:
+
+- `adaa` and `true_peak` keep state in hidden globals (`_adaa_x`, `_tp0.._tp3`).
+  One instance per script.
+- A script that defines a function with the same name gets a compile error.
+
+## Not implemented
+
+- `@serialize` state saving and presets.
+- Slider UI in the app.
+- `reg00`-`reg99` shared registers.
+- `gfx_*` drawing functions.
+- `midi_*` functions.

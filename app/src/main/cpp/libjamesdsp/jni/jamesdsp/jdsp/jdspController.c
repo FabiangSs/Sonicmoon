@@ -1298,6 +1298,8 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 		CompressorEnable(jdsp, jdsp->compEnabled);
 		StereoEnhancementRefresh(jdsp);
 	}
+	/* Keep srate in the EEL VM in sync and let the script recalculate. */
+	LiveProgNotifySampleRate(jdsp);
 	jdsp_unlock(jdsp);
 }
 void JamesDSPFree(JamesDSPLib *jdsp)

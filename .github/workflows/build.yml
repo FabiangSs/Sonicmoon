@@ -70,6 +70,29 @@ jobs:
           fi
           echo "FX scope OK: convolver, liveprog, output control"
 
+      - name: Check LiveProg presets
+        run: |
+          set -e
+          python3 - <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path('app/src/main/assets/Liveprog')
+          bad = []
+          for p in sorted(root.rglob('*.eel')):
+              text = p.read_text(encoding='utf-8', errors='replace')
+              heads = [m.group(1) for m in re.finditer(r'^\s*@(\w+)', text, re.M)]
+              if 'init' not in heads:
+                  bad.append(f'{p}: missing @init')
+              if 'sample' not in heads:
+                  bad.append(f'{p}: missing @sample')
+              unknown = sorted(set(heads) - {'init', 'slider', 'block', 'sample', 'serialize', 'gfx'})
+              if unknown:
+                  bad.append(f'{p}: unknown section {unknown}')
+          if bad:
+              print('\n'.join(bad))
+              sys.exit(1)
+          print(f'LiveProg presets OK ({len(list(root.rglob("*.eel")))} files)')
+          PY
+
       - name: Validate Gradle Wrapper
         uses: gradle/actions/wrapper-validation@v6
 
