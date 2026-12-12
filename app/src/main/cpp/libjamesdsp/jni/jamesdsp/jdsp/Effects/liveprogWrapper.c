@@ -262,12 +262,12 @@ float LiveProgGetSlider(JamesDSPLib *jdsp, int index)
 	return pg->sliderPending[index - 1];
 }
 
+/* The common function list is left alone here: @slider, @block and @sample
+ * must still see the functions that @init compiled. */
 static NSEEL_CODEHANDLE compileSection(LiveProg *pg, const EelBuf *b, int flags)
 {
 	if (!b->text || b->len == 0)
 		return 0;
-	compileContext *ctx = (compileContext *)pg->vm;
-	ctx->functions_common = 0;
 	return NSEEL_code_compile_ex(pg->vm, b->text, 0, flags);
 }
 
@@ -281,13 +281,8 @@ static int loadSections(JamesDSPLib *jdsp, EelBuf *sec)
 	NSEEL_VM_freevars(pg->vm);
 	NSEEL_init_memRegion(pg->vm);
 	memset(ctx->ram_state, 0, sizeof(ctx->ram_state));
-	ctx->functions_common = 0;
 	registerVars(jdsp);
-	if (pg->codehandleInit)
-	{
-		NSEEL_code_free(pg->codehandleInit);
-		pg->codehandleInit = 0;
-	}
+	/* Free the sections that use the common functions before @init. */
 	if (pg->codehandleProcess)
 	{
 		NSEEL_code_free(pg->codehandleProcess);
@@ -303,13 +298,19 @@ static int loadSections(JamesDSPLib *jdsp, EelBuf *sec)
 		NSEEL_code_free(pg->codehandleBlock);
 		pg->codehandleBlock = 0;
 	}
+	if (pg->codehandleInit)
+	{
+		NSEEL_code_free(pg->codehandleInit);
+		pg->codehandleInit = 0;
+	}
 	/* Re-apply the slider values the script declared. */
 	for (i = 0; i < LIVEPROG_SLIDERS; i++)
 		if (pg->slider[i])
 			*pg->slider[i] = pg->sliderDefault[i];
 	if (sec[SEC_SAMPLE].len == 0)
 		return -2;
-	pg->codehandleInit = compileSection(pg, &sec[SEC_INIT], 1);
+	pg->codehandleInit = compileSection(pg, &sec[SEC_INIT],
+		NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS | NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS_RESET);
 	if (!pg->codehandleInit)
 		return -1;
 	NSEEL_code_execute(pg->codehandleInit);
