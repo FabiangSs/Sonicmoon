@@ -402,8 +402,6 @@ static inline int task_start1x2(TwoStageFFTConvolver1x2 *conv)
 	return 1;
 }
 #endif
-
-#endif
 void TwoStageFFTConvolver1x1Free(TwoStageFFTConvolver1x1 *conv)
 {
 #ifdef THREAD
