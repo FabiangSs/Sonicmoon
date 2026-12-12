@@ -83,45 +83,34 @@ void TwoStageFFTConvolver1x2Init(TwoStageFFTConvolver1x2 *conv)
 }
 
 #ifdef THREAD
+static inline void task_wait_state(pthread_cond_t *cond, pthread_mutex_t *mutex, enum pt_state *state)
+{
+	/* pthread_cond_wait requires the calling thread to own this mutex.
+	 * State is atomic because the worker and producer use different mutexes. */
+	pthread_mutex_lock(mutex);
+	while (__atomic_load_n(state, __ATOMIC_ACQUIRE) != IDLE)
+		pthread_cond_wait(cond, mutex);
+	pthread_mutex_unlock(mutex);
+}
 inline void task_wait1x1(TwoStageFFTConvolver1x1 *conv)
 {
 	pt_info *info = &conv->shared_info;
-	while (1)
-	{
-		pthread_cond_wait(&(info->boss_cond), &(info->boss_mtx));
-		if (IDLE == info->state)
-			break;
-	}
+	task_wait_state(&info->boss_cond, &info->boss_mtx, &info->state);
 }
 inline void task_wait2x4x2(TwoStageFFTConvolver2x4x2 *conv)
 {
 	pt_info2x4x2 *info = &conv->shared_info;
-	while (1)
-	{
-		pthread_cond_wait(&(info->boss_cond), &(info->boss_mtx));
-		if (IDLE == info->state)
-			break;
-	}
+	task_wait_state(&info->boss_cond, &info->boss_mtx, &info->state);
 }
 inline void task_wait2x2(TwoStageFFTConvolver2x2 *conv)
 {
 	pt_info2x2 *info = &conv->shared_info;
-	while (1)
-	{
-		pthread_cond_wait(&(info->boss_cond), &(info->boss_mtx));
-		if (IDLE == info->state)
-			break;
-	}
+	task_wait_state(&info->boss_cond, &info->boss_mtx, &info->state);
 }
 inline void task_wait1x2(TwoStageFFTConvolver1x2 *conv)
 {
 	pt_info1x2 *info = &conv->shared_info;
-	while (1)
-	{
-		pthread_cond_wait(&(info->boss_cond), &(info->boss_mtx));
-		if (IDLE == info->state)
-			break;
-	}
+	task_wait_state(&info->boss_cond, &info->boss_mtx, &info->state);
 }
 void thread_exit1x1(TwoStageFFTConvolver1x1 *conv)
 {
@@ -130,7 +119,7 @@ void thread_exit1x1(TwoStageFFTConvolver1x1 *conv)
 	info = &conv->shared_info;
 	// ensure the worker is waiting
 	pthread_mutex_lock(&(info->work_mtx));
-	info->state = GET_OFF_FROM_WORK;
+	__atomic_store_n(&info->state, GET_OFF_FROM_WORK, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(info->work_cond));
 	pthread_mutex_unlock(&(info->work_mtx));
@@ -138,7 +127,6 @@ void thread_exit1x1(TwoStageFFTConvolver1x1 *conv)
 	pthread_join(conv->threads, NULL);
 	pthread_mutex_destroy(&(info->work_mtx));
 	pthread_cond_destroy(&(info->work_cond));
-	pthread_mutex_unlock(&(info->boss_mtx));
 	pthread_mutex_destroy(&(info->boss_mtx));
 	pthread_cond_destroy(&(info->boss_cond));
 }
@@ -149,7 +137,7 @@ void thread_exit2x4x2(TwoStageFFTConvolver2x4x2 *conv)
 	info = &conv->shared_info;
 	// ensure the worker is waiting
 	pthread_mutex_lock(&(info->work_mtx));
-	info->state = GET_OFF_FROM_WORK;
+	__atomic_store_n(&info->state, GET_OFF_FROM_WORK, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(info->work_cond));
 	pthread_mutex_unlock(&(info->work_mtx));
@@ -157,7 +145,6 @@ void thread_exit2x4x2(TwoStageFFTConvolver2x4x2 *conv)
 	pthread_join(conv->threads, NULL);
 	pthread_mutex_destroy(&(info->work_mtx));
 	pthread_cond_destroy(&(info->work_cond));
-	pthread_mutex_unlock(&(info->boss_mtx));
 	pthread_mutex_destroy(&(info->boss_mtx));
 	pthread_cond_destroy(&(info->boss_cond));
 }
@@ -168,7 +155,7 @@ void thread_exit2x2(TwoStageFFTConvolver2x2 *conv)
 	info = &conv->shared_info;
 	// ensure the worker is waiting
 	pthread_mutex_lock(&(info->work_mtx));
-	info->state = GET_OFF_FROM_WORK;
+	__atomic_store_n(&info->state, GET_OFF_FROM_WORK, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(info->work_cond));
 	pthread_mutex_unlock(&(info->work_mtx));
@@ -176,7 +163,6 @@ void thread_exit2x2(TwoStageFFTConvolver2x2 *conv)
 	pthread_join(conv->threads, NULL);
 	pthread_mutex_destroy(&(info->work_mtx));
 	pthread_cond_destroy(&(info->work_cond));
-	pthread_mutex_unlock(&(info->boss_mtx));
 	pthread_mutex_destroy(&(info->boss_mtx));
 	pthread_cond_destroy(&(info->boss_cond));
 }
@@ -187,7 +173,7 @@ void thread_exit1x2(TwoStageFFTConvolver1x2 *conv)
 	info = &conv->shared_info;
 	// ensure the worker is waiting
 	pthread_mutex_lock(&(info->work_mtx));
-	info->state = GET_OFF_FROM_WORK;
+	__atomic_store_n(&info->state, GET_OFF_FROM_WORK, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(info->work_cond));
 	pthread_mutex_unlock(&(info->work_mtx));
@@ -195,7 +181,6 @@ void thread_exit1x2(TwoStageFFTConvolver1x2 *conv)
 	pthread_join(conv->threads, NULL);
 	pthread_mutex_destroy(&(info->work_mtx));
 	pthread_cond_destroy(&(info->work_cond));
-	pthread_mutex_unlock(&(info->boss_mtx));
 	pthread_mutex_destroy(&(info->boss_mtx));
 	pthread_cond_destroy(&(info->boss_cond));
 }
@@ -216,23 +201,23 @@ void *task_type2(void *arg)
 		// ensure boss is waiting
 	pthread_mutex_lock(&(conv->boss_mtx));
 	// signal to boss that setup is complete
-	conv->state = IDLE;
+	__atomic_store_n(&conv->state, IDLE, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(conv->boss_cond));
 	pthread_mutex_unlock(&(conv->boss_mtx));
 	while (1)
 	{
 		pthread_cond_wait(&(conv->work_cond), &(conv->work_mtx));
-		if (GET_OFF_FROM_WORK == conv->state)
+		if (GET_OFF_FROM_WORK == __atomic_load_n(&conv->state, __ATOMIC_ACQUIRE))
 			break; // kill thread
-		if (IDLE == conv->state)
+		if (IDLE == __atomic_load_n(&conv->state, __ATOMIC_ACQUIRE))
 			continue; // accidental wake-up
 		// do blocking task
 		FFTConvolver1x1Process(conv->_tailConvolver, conv->_backgroundProcessingInput, conv->_tailOutput, conv->_tailBlockSize);
 		// ensure boss is waiting
 		pthread_mutex_lock(&(conv->boss_mtx));
 		// indicate that job is done
-		conv->state = IDLE;
+		__atomic_store_n(&conv->state, IDLE, __ATOMIC_RELEASE);
 		// wake-up signal
 		pthread_cond_signal(&(conv->boss_cond));
 		pthread_mutex_unlock(&(conv->boss_mtx));
@@ -250,23 +235,23 @@ void *task_type22x4x2(void *arg)
 		// ensure boss is waiting
 	pthread_mutex_lock(&(conv->boss_mtx));
 	// signal to boss that setup is complete
-	conv->state = IDLE;
+	__atomic_store_n(&conv->state, IDLE, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(conv->boss_cond));
 	pthread_mutex_unlock(&(conv->boss_mtx));
 	while (1)
 	{
 		pthread_cond_wait(&(conv->work_cond), &(conv->work_mtx));
-		if (GET_OFF_FROM_WORK == conv->state)
+		if (GET_OFF_FROM_WORK == __atomic_load_n(&conv->state, __ATOMIC_ACQUIRE))
 			break; // kill thread
-		if (IDLE == conv->state)
+		if (IDLE == __atomic_load_n(&conv->state, __ATOMIC_ACQUIRE))
 			continue; // accidental wake-up
 		// do blocking task
 		FFTConvolver2x4x2Process(conv->_tailConvolver, conv->_backgroundProcessingInput[0], conv->_backgroundProcessingInput[1], conv->_tailOutput[0], conv->_tailOutput[1], conv->_tailBlockSize);
 		// ensure boss is waiting
 		pthread_mutex_lock(&(conv->boss_mtx));
 		// indicate that job is done
-		conv->state = IDLE;
+		__atomic_store_n(&conv->state, IDLE, __ATOMIC_RELEASE);
 		// wake-up signal
 		pthread_cond_signal(&(conv->boss_cond));
 		pthread_mutex_unlock(&(conv->boss_mtx));
@@ -284,23 +269,23 @@ void *task_type22x2(void *arg)
 		// ensure boss is waiting
 	pthread_mutex_lock(&(conv->boss_mtx));
 	// signal to boss that setup is complete
-	conv->state = IDLE;
+	__atomic_store_n(&conv->state, IDLE, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(conv->boss_cond));
 	pthread_mutex_unlock(&(conv->boss_mtx));
 	while (1)
 	{
 		pthread_cond_wait(&(conv->work_cond), &(conv->work_mtx));
-		if (GET_OFF_FROM_WORK == conv->state)
+		if (GET_OFF_FROM_WORK == __atomic_load_n(&conv->state, __ATOMIC_ACQUIRE))
 			break; // kill thread
-		if (IDLE == conv->state)
+		if (IDLE == __atomic_load_n(&conv->state, __ATOMIC_ACQUIRE))
 			continue; // accidental wake-up
 		// do blocking task
 		FFTConvolver2x2Process(conv->_tailConvolver, conv->_backgroundProcessingInput[0], conv->_backgroundProcessingInput[1], conv->_tailOutput[0], conv->_tailOutput[1], conv->_tailBlockSize);
 		// ensure boss is waiting
 		pthread_mutex_lock(&(conv->boss_mtx));
 		// indicate that job is done
-		conv->state = IDLE;
+		__atomic_store_n(&conv->state, IDLE, __ATOMIC_RELEASE);
 		// wake-up signal
 		pthread_cond_signal(&(conv->boss_cond));
 		pthread_mutex_unlock(&(conv->boss_mtx));
@@ -318,23 +303,23 @@ void *task_type21x2(void *arg)
 		// ensure boss is waiting
 	pthread_mutex_lock(&(conv->boss_mtx));
 	// signal to boss that setup is complete
-	conv->state = IDLE;
+	__atomic_store_n(&conv->state, IDLE, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(conv->boss_cond));
 	pthread_mutex_unlock(&(conv->boss_mtx));
 	while (1)
 	{
 		pthread_cond_wait(&(conv->work_cond), &(conv->work_mtx));
-		if (GET_OFF_FROM_WORK == conv->state)
+		if (GET_OFF_FROM_WORK == __atomic_load_n(&conv->state, __ATOMIC_ACQUIRE))
 			break; // kill thread
-		if (IDLE == conv->state)
+		if (IDLE == __atomic_load_n(&conv->state, __ATOMIC_ACQUIRE))
 			continue; // accidental wake-up
 		// do blocking task
 		FFTConvolver1x2Process(conv->_tailConvolver, conv->_backgroundProcessingInput, conv->_tailOutput[0], conv->_tailOutput[1], conv->_tailBlockSize);
 		// ensure boss is waiting
 		pthread_mutex_lock(&(conv->boss_mtx));
 		// indicate that job is done
-		conv->state = IDLE;
+		__atomic_store_n(&conv->state, IDLE, __ATOMIC_RELEASE);
 		// wake-up signal
 		pthread_cond_signal(&(conv->boss_cond));
 		pthread_mutex_unlock(&(conv->boss_mtx));
@@ -347,12 +332,11 @@ void thread_init1x1(TwoStageFFTConvolver1x1 *conv)
 {
 	pt_info *info = NULL;
 	info = &conv->shared_info;
-	info->state = SETUP;
+	__atomic_store_n(&info->state, SETUP, __ATOMIC_RELEASE);
 	pthread_cond_init(&(info->work_cond), NULL);
 	pthread_mutex_init(&(info->work_mtx), NULL);
 	pthread_cond_init(&(info->boss_cond), NULL);
 	pthread_mutex_init(&(info->boss_mtx), NULL);
-	pthread_mutex_lock(&(info->boss_mtx));
 	info->_tailConvolver = &conv->_tailConvolver;
 	info->_backgroundProcessingInput = conv->_backgroundProcessingInput;
 	info->_tailOutput = conv->_tailOutput;
@@ -364,12 +348,11 @@ void thread_init2x4x2(TwoStageFFTConvolver2x4x2 *conv)
 {
 	pt_info2x4x2 *info = NULL;
 	info = &conv->shared_info;
-	info->state = SETUP;
+	__atomic_store_n(&info->state, SETUP, __ATOMIC_RELEASE);
 	pthread_cond_init(&(info->work_cond), NULL);
 	pthread_mutex_init(&(info->work_mtx), NULL);
 	pthread_cond_init(&(info->boss_cond), NULL);
 	pthread_mutex_init(&(info->boss_mtx), NULL);
-	pthread_mutex_lock(&(info->boss_mtx));
 	info->_tailConvolver = &conv->_tailConvolver;
 	info->_backgroundProcessingInput[0] = conv->_backgroundProcessingInput[0];
 	info->_backgroundProcessingInput[1] = conv->_backgroundProcessingInput[1];
@@ -383,12 +366,11 @@ void thread_init2x2(TwoStageFFTConvolver2x2 *conv)
 {
 	pt_info2x2 *info = NULL;
 	info = &conv->shared_info;
-	info->state = SETUP;
+	__atomic_store_n(&info->state, SETUP, __ATOMIC_RELEASE);
 	pthread_cond_init(&(info->work_cond), NULL);
 	pthread_mutex_init(&(info->work_mtx), NULL);
 	pthread_cond_init(&(info->boss_cond), NULL);
 	pthread_mutex_init(&(info->boss_mtx), NULL);
-	pthread_mutex_lock(&(info->boss_mtx));
 	info->_tailConvolver = &conv->_tailConvolver;
 	info->_backgroundProcessingInput[0] = conv->_backgroundProcessingInput[0];
 	info->_backgroundProcessingInput[1] = conv->_backgroundProcessingInput[1];
@@ -402,12 +384,11 @@ void thread_init1x2(TwoStageFFTConvolver1x2 *conv)
 {
 	pt_info1x2 *info = NULL;
 	info = &conv->shared_info;
-	info->state = SETUP;
+	__atomic_store_n(&info->state, SETUP, __ATOMIC_RELEASE);
 	pthread_cond_init(&(info->work_cond), NULL);
 	pthread_mutex_init(&(info->work_mtx), NULL);
 	pthread_cond_init(&(info->boss_cond), NULL);
 	pthread_mutex_init(&(info->boss_mtx), NULL);
-	pthread_mutex_lock(&(info->boss_mtx));
 	info->_tailConvolver = &conv->_tailConvolver;
 	info->_backgroundProcessingInput = conv->_backgroundProcessingInput;
 	info->_tailOutput[0] = conv->_tailOutput[0];
@@ -422,7 +403,7 @@ inline void task_start1x1(TwoStageFFTConvolver1x1 *conv)
 	// ensure worker is waiting
 	pthread_mutex_lock(&(info->work_mtx));
 	// set job information & state
-	info->state = WORKING;
+	__atomic_store_n(&info->state, WORKING, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(info->work_cond));
 	pthread_mutex_unlock(&(info->work_mtx));
@@ -433,7 +414,7 @@ inline void task_start2x4x2(TwoStageFFTConvolver2x4x2 *conv)
 	// ensure worker is waiting
 	pthread_mutex_lock(&(info->work_mtx));
 	// set job information & state
-	info->state = WORKING;
+	__atomic_store_n(&info->state, WORKING, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(info->work_cond));
 	pthread_mutex_unlock(&(info->work_mtx));
@@ -444,7 +425,7 @@ inline void task_start2x2(TwoStageFFTConvolver2x2 *conv)
 	// ensure worker is waiting
 	pthread_mutex_lock(&(info->work_mtx));
 	// set job information & state
-	info->state = WORKING;
+	__atomic_store_n(&info->state, WORKING, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(info->work_cond));
 	pthread_mutex_unlock(&(info->work_mtx));
@@ -455,7 +436,7 @@ inline void task_start1x2(TwoStageFFTConvolver1x2 *conv)
 	// ensure worker is waiting
 	pthread_mutex_lock(&(info->work_mtx));
 	// set job information & state
-	info->state = WORKING;
+	__atomic_store_n(&info->state, WORKING, __ATOMIC_RELEASE);
 	// wake-up signal
 	pthread_cond_signal(&(info->work_cond));
 	pthread_mutex_unlock(&(info->work_mtx));
@@ -464,9 +445,9 @@ inline void task_start1x2(TwoStageFFTConvolver1x2 *conv)
 void TwoStageFFTConvolver1x1Free(TwoStageFFTConvolver1x1 *conv)
 {
 #ifdef THREAD
-	if (conv->shared_info.state != NOTHING)
+	if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) != NOTHING)
 	{
-		if (conv->shared_info.state == WORKING)
+		if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) == WORKING)
 		{
 			task_wait1x1(conv);
 			thread_exit1x1(conv);
@@ -520,9 +501,9 @@ void TwoStageFFTConvolver1x1Free(TwoStageFFTConvolver1x1 *conv)
 void TwoStageFFTConvolver2x4x2Free(TwoStageFFTConvolver2x4x2 *conv)
 {
 #ifdef THREAD
-	if (conv->shared_info.state != NOTHING)
+	if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) != NOTHING)
 	{
-		if (conv->shared_info.state == WORKING)
+		if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) == WORKING)
 		{
 			task_wait2x4x2(conv);
 			thread_exit2x4x2(conv);
@@ -582,9 +563,9 @@ void TwoStageFFTConvolver2x4x2Free(TwoStageFFTConvolver2x4x2 *conv)
 void TwoStageFFTConvolver2x2Free(TwoStageFFTConvolver2x2 *conv)
 {
 #ifdef THREAD
-	if (conv->shared_info.state != NOTHING)
+	if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) != NOTHING)
 	{
-		if (conv->shared_info.state == WORKING)
+		if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) == WORKING)
 		{
 			task_wait2x2(conv);
 			thread_exit2x2(conv);
@@ -644,9 +625,9 @@ void TwoStageFFTConvolver2x2Free(TwoStageFFTConvolver2x2 *conv)
 void TwoStageFFTConvolver1x2Free(TwoStageFFTConvolver1x2 *conv)
 {
 #ifdef THREAD
-	if (conv->shared_info.state != NOTHING)
+	if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) != NOTHING)
 	{
-		if (conv->shared_info.state == WORKING)
+		if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) == WORKING)
 		{
 			task_wait1x2(conv);
 			thread_exit1x2(conv);
@@ -1132,7 +1113,7 @@ void TwoStageFFTConvolver1x1Process(TwoStageFFTConvolver1x1 *conv, const float* 
 			if (conv->_tailPrecalculated && conv->_tailInputFill == conv->_tailBlockSize && conv->_backgroundProcessingInput && conv->_tailOutput)
 			{
 #ifdef THREAD
-				if (conv->shared_info.state == WORKING)
+				if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) == WORKING)
 					task_wait1x1(conv);
 				//        SampleBuffer::Swap(_tailPrecalculated, _tailOutput);
 				float *tmp = conv->_tailOutput;
@@ -1409,7 +1390,7 @@ void TwoStageFFTConvolver2x4x2Process(TwoStageFFTConvolver2x4x2 *conv, const flo
 			if (conv->_tailPrecalculated[0] && conv->_tailInputFill == conv->_tailBlockSize && conv->_backgroundProcessingInput[0])
 			{
 #ifdef THREAD
-				if (conv->shared_info.state == WORKING)
+				if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) == WORKING)
 					task_wait2x4x2(conv);
 				//        SampleBuffer::Swap(_tailPrecalculated, _tailOutput);
 				float *tmp = conv->_tailOutput[0];
@@ -1710,7 +1691,7 @@ void TwoStageFFTConvolver2x2Process(TwoStageFFTConvolver2x2 *conv, const float* 
 			if (conv->_tailPrecalculated[0] && conv->_tailInputFill == conv->_tailBlockSize && conv->_backgroundProcessingInput[0])
 			{
 #ifdef THREAD
-				if (conv->shared_info.state == WORKING)
+				if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) == WORKING)
 					task_wait2x2(conv);
 				//        SampleBuffer::Swap(_tailPrecalculated, _tailOutput);
 				float *tmp = conv->_tailOutput[0];
@@ -1975,7 +1956,7 @@ void TwoStageFFTConvolver1x2Process(TwoStageFFTConvolver1x2 *conv, const float* 
 			if (conv->_tailPrecalculated[0] && conv->_tailInputFill == conv->_tailBlockSize && conv->_backgroundProcessingInput)
 			{
 #ifdef THREAD
-				if (conv->shared_info.state == WORKING)
+				if (__atomic_load_n(&conv->shared_info.state, __ATOMIC_ACQUIRE) == WORKING)
 					task_wait1x2(conv);
 				//        SampleBuffer::Swap(_tailPrecalculated, _tailOutput);
 				float *tmp = conv->_tailOutput[0];
