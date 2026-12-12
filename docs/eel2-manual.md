@@ -67,6 +67,7 @@ compile error.
 | `srate` | sample rate in Hz. Updated when the engine changes rate. |
 | `samplesblock` | number of samples in this block. Valid in `@block`. |
 | `slider1` ... `slider8` | the eight slider values |
+| `reg00` ... `reg99` | shared registers, free to use; 0 on every compile |
 
 The app applies the slider values and sets `srate` before it runs `@slider`.
 Use `@slider` to recalculate coefficients, not `@sample`.
@@ -83,9 +84,14 @@ slider2:-6<-24,12>Gain (dB)
 
 - The number after `slider` is the index. Valid range: 1 to 8.
 - The value after `:` is the default. It is applied at load.
-- The range `<min,max>` and the label are read but **not used yet**. The app
-  does not draw a slider UI. Clamp the value in your own code if you need to.
-- On reload, all sliders go back to their default.
+- `<min,max>` is the range. A third number is the step: `<0,1,0.01>`.
+- The text after `>` is the label.
+- The app lists the declared sliders in **LiveProg** → **Parameters**. The
+  label is the title and the range is the slider range. A change writes the
+  new value into the script and compiles it again.
+- A value stays when the script compiles again, if the default in the text did
+  not change. If you change the default, the new default wins.
+- The host keeps every value inside the declared range.
 - A change runs `@slider` once, at the next block. The audio thread applies it,
   so a script never runs on the UI thread.
 
@@ -113,11 +119,18 @@ The app and other hosts change sliders with these functions
 ```c
 LiveProgSetSlider(jdsp, 1, 0.5f);  /* queue a new value, applied at the next block */
 float v = LiveProgGetSlider(jdsp, 1);
+
+float min, max;
+const char *label;
+if (LiveProgGetSliderInfo(jdsp, 1, &min, &max, &label))
+    /* the script declares slider1 */;
+
 LiveProgNotifySampleRate(jdsp);    /* call after a sample-rate change; reruns @slider */
 ```
 
 `LiveProgSetSlider` only stores the value and sets an atomic flag. No EEL code
-runs on the caller thread.
+runs on the caller thread. `LiveProgGetSliderInfo` returns 1 while the script
+declares that slider. When the declaration has no range, it gives 0 and 1.
 
 ## 6. Extension functions
 
@@ -214,11 +227,13 @@ EEL2 has no `if`/`else` keywords in this dialect. Use `cond ? (a) : (b);`.
 
 Not implemented yet:
 
-- `@serialize` (state saving), `@gfx` (drawing), `midi_*`, `reg00`...`reg99`.
-- Slider UI in the app.
-- Slider range and label are ignored.
+- `@serialize` (state saving), `@gfx` (drawing), `midi_*`.
 
 Other points:
+
+- `reg00`...`reg99` work as shared registers. They start at 0 on every
+  compile.
+- The slider UI exists in the app. The C API is in section 5.
 
 - A script that returns NaN or inf does not kill the audio: the host sets that
   sample to 0.

@@ -25,8 +25,8 @@ Old scripts with only `@init` and `@sample` behave exactly as before.
 | `srate` | works, updated on sample-rate change |
 | `samplesblock` | works, set before `@block` |
 | `spl0`, `spl1` | works |
-| `slider1` ... `slider8` | works |
-| `reg00` ... `reg99` | not registered |
+| `slider1` ... `slider8` | works, see below |
+| `reg00` ... `reg99` | works, start at 0 on every compile |
 
 ## Slider declarations
 
@@ -37,8 +37,16 @@ slider1:0.5<0,1>Mix
 slider2:-6<-24,12>Gain (dB)
 ```
 
-The default value is applied at load. The range and label are read but not
-used yet.
+The `<min,max>` range, an optional step `<min,max,step>` and the label after
+`>` are read too. The app shows one slider per declaration in **LiveProg** →
+**Parameters**: the label is the title, the range is the slider range. A
+change writes the value into the script and compiles it again.
+
+- A value stays when the script compiles again, if the declared default did
+  not change.
+- The host clamps every value to the declared range.
+- The C API is `LiveProgSetSlider`, `LiveProgGetSlider` and
+  `LiveProgGetSliderInfo`.
 
 ## Memory and FFT
 
@@ -73,7 +81,5 @@ Notes:
 ## Not implemented
 
 - `@serialize` state saving and presets.
-- Slider UI in the app.
-- `reg00`-`reg99` shared registers.
-- `gfx_*` drawing functions.
+- `@gfx` and `gfx_*` drawing functions.
 - `midi_*` functions.
