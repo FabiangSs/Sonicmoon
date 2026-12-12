@@ -358,6 +358,15 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setPostGain(JNI
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setDither(JNIEnv *env, jobject obj, jlong self, jint mode)
+{
+    DECLARE_DSP_B
+    /* 0 = off, 1 = TPDF, 2 = TPDF + noise shaping */
+    JamesDSPSetDither(dsp, (int)mode);
+    return true;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
 Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setMultiEqualizer(JNIEnv *env, jobject obj, jlong self,
                                                                                    jboolean enable, jint filterType, jint interpolationMode,
                                                                                    jdoubleArray bands)

@@ -60,6 +60,35 @@ typedef struct
 	unsigned int winHead, winTail;
 	uint64_t sampleCount;
 } JLimiter;
+/* Output dither and noise shaping, applied only when float samples are
+ * converted to an integer output format.
+ *   mode 0: no dither.
+ *   mode 1: TPDF dither, one LSB wide.
+ *   mode 2: TPDF dither plus 2nd order error-feedback noise shaping, so the
+ *           quantization noise moves to high frequencies.
+ * The state has a fixed size, so the audio path never allocates. */
+#define JDSP_DITHER_MODE_OFF (0)
+#define JDSP_DITHER_MODE_TPDF (1)
+#define JDSP_DITHER_MODE_SHAPED (2)
+#define JDSP_DITHER_ORDER (2)
+/* Noise transfer function: 1 - 2 z^-1 + z^-2 (double zero at DC). */
+#define JDSP_DITHER_C1 (2.0f)
+#define JDSP_DITHER_C2 (-1.0f)
+/* Shaping is only useful at 20 bit and below. Above that it adds nothing. */
+#define JDSP_DITHER_SHAPING_MAX_GRID (1048576.0f)
+
+typedef struct
+{
+	uint32_t rnd;                  /* xorshift32 state, one per channel */
+	float err[JDSP_DITHER_ORDER];  /* past quantization errors, in LSB */
+	float grid;                    /* integer grid the errors refer to */
+} JDSPDitherChannel;
+
+typedef struct
+{
+	int mode;                      /* JDSP_DITHER_MODE_*, read atomically */
+	JDSPDitherChannel ch[2];
+} JDSPDither;
 #define FFTSIZE_DRS (8192)
 #define ANALYSIS_OVERLAP_DRS_MAX (8)
 #define HALFWNDLEN_DRS ((FFTSIZE_DRS >> 1) + 1)
@@ -578,6 +607,8 @@ typedef struct dspsys
 	// Output limiter
 	float postGain;
 	JLimiter limiter;
+	// Output dither and noise shaping
+	JDSPDither dither;
 	size_t blockSize, blockSizeMax, pw2BlockMemSize;
 	float *tmpBuffer[6];
 	// Lock-free audio path state (accessed only with __atomic builtins)
@@ -638,6 +669,9 @@ extern void Convolver1DSwapRuntime(JamesDSPLib *jdsp, JDSPConvRuntime *newRuntim
 extern void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease);
 extern void JLimiterInit(JamesDSPLib *jdsp);
 extern void JLimiterProcess(JamesDSPLib *jdsp, size_t n);
+// Output dither and noise shaping
+extern void JDSPDitherInit(JamesDSPLib *jdsp);
+extern void JamesDSPSetDither(JamesDSPLib *jdsp, int mode);
 // Compressor
 extern void CompressorConstructor(JamesDSPLib *jdsp);
 extern void CompressorDestructor(JamesDSPLib *jdsp);
