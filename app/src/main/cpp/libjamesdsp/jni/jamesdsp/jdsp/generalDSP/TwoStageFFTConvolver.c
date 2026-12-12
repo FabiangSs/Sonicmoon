@@ -123,6 +123,7 @@ void thread_exit1x1(TwoStageFFTConvolver1x1 *conv)
 	__atomic_store_n(&info->state, GET_OFF_FROM_WORK, __ATOMIC_RELEASE);
 	sem_post(&info->work_sem);
 	pthread_join(conv->threads, NULL);
+	__atomic_store_n(&info->state, NOTHING, __ATOMIC_RELEASE);
 	sem_destroy(&info->work_sem);
 	pthread_mutex_destroy(&info->boss_mtx);
 	pthread_cond_destroy(&info->boss_cond);
@@ -133,6 +134,7 @@ void thread_exit2x4x2(TwoStageFFTConvolver2x4x2 *conv)
 	__atomic_store_n(&info->state, GET_OFF_FROM_WORK, __ATOMIC_RELEASE);
 	sem_post(&info->work_sem);
 	pthread_join(conv->threads, NULL);
+	__atomic_store_n(&info->state, NOTHING, __ATOMIC_RELEASE);
 	sem_destroy(&info->work_sem);
 	pthread_mutex_destroy(&info->boss_mtx);
 	pthread_cond_destroy(&info->boss_cond);
@@ -143,6 +145,7 @@ void thread_exit2x2(TwoStageFFTConvolver2x2 *conv)
 	__atomic_store_n(&info->state, GET_OFF_FROM_WORK, __ATOMIC_RELEASE);
 	sem_post(&info->work_sem);
 	pthread_join(conv->threads, NULL);
+	__atomic_store_n(&info->state, NOTHING, __ATOMIC_RELEASE);
 	sem_destroy(&info->work_sem);
 	pthread_mutex_destroy(&info->boss_mtx);
 	pthread_cond_destroy(&info->boss_cond);
@@ -153,6 +156,7 @@ void thread_exit1x2(TwoStageFFTConvolver1x2 *conv)
 	__atomic_store_n(&info->state, GET_OFF_FROM_WORK, __ATOMIC_RELEASE);
 	sem_post(&info->work_sem);
 	pthread_join(conv->threads, NULL);
+	__atomic_store_n(&info->state, NOTHING, __ATOMIC_RELEASE);
 	sem_destroy(&info->work_sem);
 	pthread_mutex_destroy(&info->boss_mtx);
 	pthread_cond_destroy(&info->boss_cond);
