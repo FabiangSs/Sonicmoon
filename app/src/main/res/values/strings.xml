@@ -569,6 +569,27 @@
     <string name="editor_open_fail">Script file does not exist or cannot be opened.</string>
     <string name="editor_run">Save and run</string>
     <string name="editor_save">Save</string>
+    <string name="editor_diagnose">Check script</string>
+    <string name="diagnose_ready">Listo</string>
+    <string name="diagnose_warnings">Con avisos</string>
+    <string name="diagnose_blocked">Bloqueado</string>
+    <string name="diagnose_title">Diagnóstico</string>
+    <string name="diagnose_tab_diagnostics">Errores y avisos</string>
+    <string name="diagnose_tab_analytics">Analítica</string>
+    <string name="diagnose_status_summary">%1$d error(es), %2$d aviso(s)</string>
+    <string name="diagnose_section_errors">Errores</string>
+    <string name="diagnose_section_warnings">Avisos</string>
+    <string name="diagnose_no_issues">No se encontró ningún problema.</string>
+    <string name="diagnose_issue_line">Línea %1$d, @%2$s: %3$s</string>
+    <string name="diagnose_issue_script">Script, @%1$s: %2$s</string>
+    <string name="diagnose_analytics_profile">Perfil del efecto: %1$s</string>
+    <string name="diagnose_analytics_totals">Total: %1$d instrucción(es), %2$d llamada(s), %3$d bucle(s), %4$d slider(s)</string>
+    <string name="diagnose_analytics_sections">Métricas por sección</string>
+    <string name="diagnose_analytics_section">@%1$s: %2$d instrucción(es), %3$d llamada(s), %4$d bucle(s)</string>
+    <string name="diagnose_memory_title">Estimación de memoria</string>
+    <string name="diagnose_memory_buffers">Buffers de bloque: %1$d muestras × %2$d canales × %3$d bytes = %4$s (entrada y salida)</string>
+    <string name="diagnose_memory_sample_rate">Sample rate: %1$d Hz</string>
+    <string name="diagnose_memory_note">Es una estimación: el motor reserva además variables y estado del compilador.</string>
     <string name="editor_liveprog_enabled">Liveprog has been automatically turned on.</string>
     <string name="editor_replace_all">Replace all</string>
     <string name="editor_replacement">Replacement</string>

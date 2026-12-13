@@ -13,9 +13,11 @@ import me.timschneeberger.rootlessjamesdsp.R
 import me.timschneeberger.rootlessjamesdsp.activity.LiveprogParamsActivity
 import me.timschneeberger.rootlessjamesdsp.adapter.RoundedRipplePreferenceGroupAdapter
 import me.timschneeberger.rootlessjamesdsp.interop.PreferenceCache
+import me.timschneeberger.rootlessjamesdsp.liveprog.EelDiagnosticsDialog
 import me.timschneeberger.rootlessjamesdsp.liveprog.EelListProperty
 import me.timschneeberger.rootlessjamesdsp.liveprog.EelNumberRangeProperty
 import me.timschneeberger.rootlessjamesdsp.liveprog.EelParser
+import me.timschneeberger.rootlessjamesdsp.liveprog.EelScriptAnalyzer
 import me.timschneeberger.rootlessjamesdsp.liveprog.EelSliderProperty
 import me.timschneeberger.rootlessjamesdsp.preference.DropDownPreference
 import me.timschneeberger.rootlessjamesdsp.preference.MaterialSeekbarPreference
@@ -50,6 +52,11 @@ class LiveprogParamsFragment : PreferenceFragmentCompat(), NonPersistentDatastor
         preferenceScreen = createPreferences()
 
         isCreated = true
+
+        /* Show why a script cannot run, before the user changes any slider. */
+        val report = EelScriptAnalyzer.analyze(eelParser.contents ?: "")
+        if (report.status == EelScriptAnalyzer.Status.BLOCKED)
+            EelDiagnosticsDialog.show(requireContext(), report)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
