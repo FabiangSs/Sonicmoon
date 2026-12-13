@@ -148,6 +148,21 @@ static void copyLabel(char *dst, size_t cap, const char *src, size_t len)
 	dst[n] = 0;
 }
 
+/* Slider values travel between the UI thread and the audio thread. The plain
+ * __atomic_load_n/__atomic_store_n forms take integer types only, so these two
+ * helpers use the generic forms, which stay lock free for a 4-byte float. */
+static void sliderStore(float *slot, float value)
+{
+	__atomic_store(slot, &value, __ATOMIC_RELEASE);
+}
+
+static float sliderLoad(const float *slot)
+{
+	float value;
+	__atomic_load(slot, &value, __ATOMIC_ACQUIRE);
+	return value;
+}
+
 /* Parses a JSFX style declaration: slider3:0.5<0,1>gain
  * The line is NUL terminated. The range and the label are optional. */
 static int parseSliderLine(const char *line, size_t len, int *index, float *value,
@@ -301,7 +316,8 @@ void LiveProgNotifySampleRate(JamesDSPLib *jdsp)
 		return;
 	if (pg->vmFs)
 		*pg->vmFs = jdsp->fs;
-	__atomic_store_n(&pg->sliderDirty, 1, __ATOMIC_RELEASE);
+	/* A rate change reruns @slider with the values it already has. */
+	__atomic_add_fetch(&pg->sliderVersion, 1, __ATOMIC_ACQ_REL);
 }
 
 /* Pushes a new value into sliderN. The value is applied on the audio thread at
@@ -319,8 +335,10 @@ int LiveProgSetSlider(JamesDSPLib *jdsp, int index, float value)
 		if (value > pg->sliderMax[index - 1])
 			value = pg->sliderMax[index - 1];
 	}
-	pg->sliderPending[index - 1] = value;
-	__atomic_store_n(&pg->sliderDirty, 1, __ATOMIC_RELEASE);
+	/* Publish the value first, then the version. The audio thread loads the
+	 * version and then the values, so it never sees a half-written change. */
+	sliderStore(&pg->sliderPending[index - 1], value);
+	__atomic_add_fetch(&pg->sliderVersion, 1, __ATOMIC_ACQ_REL);
 	return 1;
 }
 
@@ -330,11 +348,12 @@ float LiveProgGetSlider(JamesDSPLib *jdsp, int index)
 	if (!pg->vm || index < 1 || index > LIVEPROG_SLIDERS)
 		return 0.0f;
 	/* A queued value wins until the audio thread applies it. */
-	if (__atomic_load_n(&pg->sliderDirty, __ATOMIC_ACQUIRE))
-		return pg->sliderPending[index - 1];
+	if (__atomic_load_n(&pg->sliderVersion, __ATOMIC_ACQUIRE) !=
+		__atomic_load_n(&pg->sliderAppliedVersion, __ATOMIC_ACQUIRE))
+		return sliderLoad(&pg->sliderPending[index - 1]);
 	if (pg->slider[index - 1])
 		return *pg->slider[index - 1];
-	return pg->sliderPending[index - 1];
+	return sliderLoad(&pg->sliderPending[index - 1]);
 }
 
 /* Returns 1 while the script declares the slider. min/max/label give the
@@ -395,10 +414,17 @@ static int loadSections(JamesDSPLib *jdsp, EelBuf *sec)
 		pg->codehandleInit = 0;
 	}
 	/* Re-apply the current slider values, so a recompile keeps what the user
-	 * set. A slider that is no longer declared goes back to zero. */
-	for (i = 0; i < LIVEPROG_SLIDERS; i++)
-		if (pg->slider[i])
-			*pg->slider[i] = pg->sliderDeclared[i] ? pg->sliderPending[i] : 0.0f;
+	 * set. A slider that is no longer declared goes back to zero. The loop
+	 * repeats when a new value arrives during the copy, so no update is lost. */
+	int version;
+	do
+	{
+		version = __atomic_load_n(&pg->sliderVersion, __ATOMIC_ACQUIRE);
+		for (i = 0; i < LIVEPROG_SLIDERS; i++)
+			if (pg->slider[i])
+				*pg->slider[i] = pg->sliderDeclared[i]
+					? sliderLoad(&pg->sliderPending[i]) : 0.0f;
+	} while (version != __atomic_load_n(&pg->sliderVersion, __ATOMIC_ACQUIRE));
 	if (sec[SEC_SAMPLE].len == 0)
 		return -2;
 	pg->codehandleInit = compileSection(pg, &sec[SEC_INIT],
@@ -423,7 +449,8 @@ static int loadSections(JamesDSPLib *jdsp, EelBuf *sec)
 	if (!pg->codehandleProcess)
 		return -3;
 	pg->compileSucessfully = 1;
-	__atomic_store_n(&pg->sliderDirty, 0, __ATOMIC_RELEASE);
+	/* @slider ran above with these values, so the next block does not rerun it. */
+	__atomic_store_n(&pg->sliderAppliedVersion, version, __ATOMIC_RELEASE);
 	return 1;
 }
 
@@ -503,7 +530,7 @@ static int parseScript(JamesDSPLib *jdsp, const char *code)
 				int slot = sliderIndex - 1;
 				/* Keep the live value while the declared default does not change. */
 				if (!pg->sliderDeclared[slot] || pg->sliderDefault[slot] != sliderValue)
-					pg->sliderPending[slot] = sliderValue;
+					sliderStore(&pg->sliderPending[slot], sliderValue);
 				pg->sliderDefault[slot] = sliderValue;
 				pg->sliderDeclared[slot] = 1;
 				pg->sliderMin[slot] = sliderMin;
@@ -593,12 +620,16 @@ void LiveProgProcess(JamesDSPLib *jdsp, size_t n)
 	}
 	if (eel->compileSucessfully && __atomic_load_n(&eel->active, __ATOMIC_RELAXED))
 	{
-		/* Apply slider changes once per block. */
-		if (__atomic_exchange_n(&eel->sliderDirty, 0, __ATOMIC_ACQ_REL))
+		/* Apply queued slider values once per block. Reading the counter first
+		 * and the values after it means a change that arrives during this block
+		 * bumps the counter again and is applied in the next block. */
+		int sliderVersion = __atomic_load_n(&eel->sliderVersion, __ATOMIC_ACQUIRE);
+		if (sliderVersion != eel->sliderAppliedVersion)
 		{
 			for (i = 0; i < LIVEPROG_SLIDERS; i++)
 				if (eel->slider[i])
-					*eel->slider[i] = eel->sliderPending[i];
+					*eel->slider[i] = sliderLoad(&eel->sliderPending[i]);
+			eel->sliderAppliedVersion = sliderVersion;
 			if (eel->codehandleSlider)
 				NSEEL_code_execute(eel->codehandleSlider);
 		}

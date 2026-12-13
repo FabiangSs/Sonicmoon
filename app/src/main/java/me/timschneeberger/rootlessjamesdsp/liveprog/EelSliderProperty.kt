@@ -27,9 +27,12 @@ class EelSliderProperty(
     }
 
     companion object : IPropertyCompanion {
+        /** Must match LIVEPROG_SLIDERS in jdsp_header.h. */
+        const val MAX_SLIDERS = 8
+
         /** `slider2:0.5<0,1,0.01>Gain (dB)`, range and step are optional. */
         override val definitionRegex =
-            """^\s*slider\s*(?<idx>[1-9]\d?)\s*:\s*(?<def>-?\d*\.?\d*)?\s*(?:<\s*(?<min>-?\d*\.?\d*)\s*,\s*(?<max>-?\d*\.?\d*)\s*(?:,\s*(?<step>-?\d*\.?\d*)\s*)?>)?(?<desc>[^\n]*)$""".toRegex()
+            """^\s*slider\s*(?<idx>[1-8])\s*:\s*(?<def>-?\d*\.?\d*)?\s*(?:<\s*(?<min>-?\d*\.?\d*)\s*,\s*(?<max>-?\d*\.?\d*)\s*(?:,\s*(?<step>-?\d*\.?\d*)\s*)?>)?(?<desc>[^\n]*)$""".toRegex()
 
         @Suppress("UNUSED_VARIABLE")
         override fun parse(line: String, contents: String): EelBaseProperty? {
@@ -37,7 +40,7 @@ class EelSliderProperty(
             val groups = match.groups
 
             val idx = groups["idx"]?.value?.toIntOrNull() ?: return null
-            if (idx < 1) {
+            if (idx < 1 || idx > MAX_SLIDERS) {
                 return null
             }
 
@@ -73,6 +76,8 @@ class EelSliderProperty(
 
         /** Replaces the value that follows `sliderN:` in the script text. */
         fun replaceValue(index: Int, replacement: String, contents: String): String? {
+            if (index < 1 || index > MAX_SLIDERS)
+                return null
             val regex = """^(\s*slider\s*$index\s*:\s*)(-?\d*\.?\d*)""".toRegex(RegexOption.MULTILINE)
             val match = regex.find(contents) ?: return null
             val range = match.groups[2]?.range ?: return null

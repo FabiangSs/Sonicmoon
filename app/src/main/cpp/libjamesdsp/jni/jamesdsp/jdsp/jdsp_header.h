@@ -462,7 +462,11 @@ typedef struct
 	int sliderHasRange[LIVEPROG_SLIDERS];
 	int sliderDeclared[LIVEPROG_SLIDERS];
 	int sliderIndex[LIVEPROG_SLIDERS];
-	int sliderDirty;
+	/* Counters, not flags: the UI thread bumps sliderVersion on every change
+	 * and the audio thread records what it has applied. A change that lands
+	 * while the audio thread is applying is therefore never lost. */
+	int sliderVersion;
+	int sliderAppliedVersion;
 	int compileSucessfully;
     int active;
 } LiveProg;

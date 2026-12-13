@@ -82,18 +82,24 @@ slider1:0.5<0,1>Mix
 slider2:-6<-24,12>Gain (dB)
 ```
 
-- The number after `slider` is the index. Valid range: 1 to 8.
+- The number after `slider` is the index. Valid range: 1 to 8. A line with a
+  higher number is dropped: the app shows no control for it and the script
+  reads 0.
 - The value after `:` is the default. It is applied at load.
 - `<min,max>` is the range. A third number is the step: `<0,1,0.01>`.
 - The text after `>` is the label.
 - The app lists the declared sliders in **LiveProg** → **Parameters**. The
-  label is the title and the range is the slider range. A change writes the
-  new value into the script and compiles it again.
+  label is the title and the range is the slider range.
+- A change writes the new value into the script text and sends it to the
+  engine. The audio thread applies it at the next block and runs `@slider`.
+  The script is not compiled again and `@init` does not run, so the audio does
+  not cut.
 - A value stays when the script compiles again, if the default in the text did
   not change. If you change the default, the new default wins.
 - The host keeps every value inside the declared range.
-- A change runs `@slider` once, at the next block. The audio thread applies it,
-  so a script never runs on the UI thread.
+- A script never runs on the UI thread. The UI only stores the value.
+- A full reload (`ACTION_SERVICE_RELOAD_LIVEPROG`) only happens on a code
+  change, on a script reload and on a sample-rate change.
 
 Example:
 
@@ -128,9 +134,17 @@ if (LiveProgGetSliderInfo(jdsp, 1, &min, &max, &label))
 LiveProgNotifySampleRate(jdsp);    /* call after a sample-rate change; reruns @slider */
 ```
 
-`LiveProgSetSlider` only stores the value and sets an atomic flag. No EEL code
-runs on the caller thread. `LiveProgGetSliderInfo` returns 1 while the script
-declares that slider. When the declaration has no range, it gives 0 and 1.
+`LiveProgSetSlider` only stores the value and bumps an atomic counter. No EEL
+code runs on the caller thread. The audio thread compares the counter with the
+last one it applied, copies the values and runs `@slider` once per block. A
+value that arrives during that block is applied in the next one, so a fast
+drag never loses an update and never compiles anything.
+
+The Android app uses this path for every declared slider. The plugin (root)
+flavor sends the same call as effect command `12002` (index, value).
+
+`LiveProgGetSliderInfo` returns 1 while the script declares that slider. When
+the declaration has no range, it gives 0 and 1.
 
 ## 6. Extension functions
 
@@ -228,6 +242,8 @@ EEL2 has no `if`/`else` keywords in this dialect. Use `cond ? (a) : (b);`.
 Not implemented yet:
 
 - `@serialize` (state saving), `@gfx` (drawing), `midi_*`.
+- More than 8 sliders. The engine has `LIVEPROG_SLIDERS` = 8, and the app
+  parser stops at 8 too, so the two cannot disagree.
 
 Other points:
 

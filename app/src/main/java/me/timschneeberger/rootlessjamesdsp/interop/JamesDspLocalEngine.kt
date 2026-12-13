@@ -113,6 +113,12 @@ class JamesDspLocalEngine(context: Context, callbacks: JamesDspWrapper.JamesDspC
         return JamesDspWrapper.setLiveprog(handle, enable, name, script)
     }
 
+    override fun setLiveprogSlider(index: Int, value: Float): Boolean {
+        if(handle == 0L)
+            return false
+        return JamesDspWrapper.setLiveprogSlider(handle, index, value)
+    }
+
     // Feature support
     override fun supportsEelVmAccess(): Boolean { return true }
 

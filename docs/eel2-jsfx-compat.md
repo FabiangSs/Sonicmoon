@@ -39,12 +39,25 @@ slider2:-6<-24,12>Gain (dB)
 
 The `<min,max>` range, an optional step `<min,max,step>` and the label after
 `>` are read too. The app shows one slider per declaration in **LiveProg** →
-**Parameters**: the label is the title, the range is the slider range. A
-change writes the value into the script and compiles it again.
+**Parameters**: the label is the title, the range is the slider range.
 
+A change does two things, and neither of them compiles the script:
+
+1. The new value is written into the script text, so it survives a restart.
+2. The value goes to the engine on its own path. The audio thread applies it
+   at the next block and runs `@slider`. `@init` does not run and the bytecode
+   is not built again, so the audio does not cut.
+
+Rules:
+
+- Only `slider1` to `slider8` are read. A `slider9` line is dropped, so the
+  script sees 0 for it, and the app shows no control for it.
 - A value stays when the script compiles again, if the declared default did
-  not change.
+  not change. A real reload does not reset it to zero.
 - The host clamps every value to the declared range.
+- The UI thread only stores the value and a counter. No EEL code runs there.
+- `ACTION_SERVICE_RELOAD_LIVEPROG` is not used for a slider move. It stays for
+  a code change, a script reload and a sample-rate change.
 - The C API is `LiveProgSetSlider`, `LiveProgGetSlider` and
   `LiveProgGetSliderInfo`.
 

@@ -38,6 +38,10 @@ class JamesDspRemoteEngine(
                 Constants.ACTION_SAMPLE_RATE_UPDATED -> syncWithPreferences(arrayOf(Constants.PREF_CONVOLVER))
                 Constants.ACTION_PREFERENCES_UPDATED -> syncWithPreferences()
                 Constants.ACTION_SERVICE_RELOAD_LIVEPROG -> syncWithPreferences(arrayOf(Constants.PREF_LIVEPROG))
+                Constants.ACTION_SERVICE_LIVEPROG_SLIDER -> setLiveprogSlider(
+                    intent.getIntExtra(Constants.EXTRA_LIVEPROG_SLIDER_INDEX, 0),
+                    intent.getFloatExtra(Constants.EXTRA_LIVEPROG_SLIDER_VALUE, 0f)
+                )
                 Constants.ACTION_SERVICE_HARD_REBOOT_CORE -> rebootEngine()
                 Constants.ACTION_SERVICE_SOFT_REBOOT_CORE -> { clearCache(); syncWithPreferences() }
             }
@@ -64,6 +68,7 @@ class JamesDspRemoteEngine(
         filter.addAction(Constants.ACTION_PREFERENCES_UPDATED)
         filter.addAction(Constants.ACTION_SAMPLE_RATE_UPDATED)
         filter.addAction(Constants.ACTION_SERVICE_RELOAD_LIVEPROG)
+        filter.addAction(Constants.ACTION_SERVICE_LIVEPROG_SLIDER)
         filter.addAction(Constants.ACTION_SERVICE_HARD_REBOOT_CORE)
         filter.addAction(Constants.ACTION_SERVICE_SOFT_REBOOT_CORE)
         context.registerLocalReceiver(broadcastReceiver, filter)
@@ -173,6 +178,15 @@ class JamesDspRemoteEngine(
         }
 
         return effect.setParameter(1213, enable.toShort()) == AudioEffect.SUCCESS
+    }
+
+    override fun setLiveprogSlider(index: Int, value: Float): Boolean {
+        /* Command 12002 carries the slider index and the value. The effect
+         * queues it and applies it at the next audio block. */
+        return effect.setParameterFloatArray(
+            12002,
+            floatArrayOf(index.toFloat(), value)
+        ) == AudioEffect.SUCCESS
     }
 
     // Feature support
