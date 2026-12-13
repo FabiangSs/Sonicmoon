@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="divider_default">@color/md_white_1000_12</color>
+
+    <!-- Liquid glass surfaces (dark mode) -->
+    <color name="glass_surface">#ED101827</color>
+    <color name="glass_surface_variant">#D11B2536</color>
+    <color name="glass_card">#9E16202F</color>
+    <color name="glass_card_stroke">#3DFFFFFF</color>
+    <color name="glass_dialog">#F5101826</color>
 </resources>

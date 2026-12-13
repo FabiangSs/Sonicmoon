@@ -7,6 +7,12 @@
         <item name="android:divider">@color/divider_default</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
 
+        <!-- Liquid glass: soft aurora background under translucent surfaces -->
+        <item name="android:windowBackground">@drawable/bg_liquid_glass</item>
+        <item name="android:backgroundDimAmount">0.32</item>
+        <item name="colorSurface">@color/glass_surface</item>
+        <item name="colorSurfaceVariant">@color/glass_surface_variant</item>
+
         <!-- Ripples -->
         <!--<item name="colorControlHighlight">?attr/colorSurfaceVariant</item>-->
 
@@ -53,7 +59,7 @@
 
     <style name="AppTheme.AlertDialogTheme" parent="@style/ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="dialogCornerRadius">28dp</item>
-        <item name="colorBackgroundFloating">?attr/colorSurface</item>
+        <item name="colorBackgroundFloating">@color/glass_dialog</item>
     </style>
 
     <style name="Theme.RootlessJamesDSP.SearchButton" parent="Widget.AppCompat.ImageButton">
@@ -62,7 +68,29 @@
         <item name="android:background">?attr/actionBarItemBackground</item>
     </style>
 
-    <style name="Theme.RootlessJamesDSP.CardView" parent="Widget.Material3.CardView.Elevated" />
+    <!-- Frosted panel: translucent fill, light edge, flat shadow -->
+    <style name="Theme.RootlessJamesDSP.CardView" parent="Widget.Material3.CardView.Elevated">
+        <item name="cardBackgroundColor">@color/glass_card</item>
+        <item name="strokeColor">@color/glass_card_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">@dimen/corner_radius</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <!-- Applied after the color palettes so every theme gets the glass look -->
+    <style name="ThemeOverlay.RootlessJamesDSP.Glass" parent="">
+        <item name="colorSurface">@color/glass_surface</item>
+        <item name="colorSurfaceVariant">@color/glass_surface_variant</item>
+        <item name="materialCardViewStyle">@style/Theme.RootlessJamesDSP.CardView</item>
+        <item name="cardCornerRadius">@dimen/corner_radius</item>
+        <item name="android:backgroundDimAmount">0.32</item>
+    </style>
+
+    <!-- Pure black mode keeps the glass edge but not the fill -->
+    <style name="Theme.RootlessJamesDSP.CardView.Amoled" parent="Theme.RootlessJamesDSP.CardView">
+        <item name="cardBackgroundColor">@color/surface_amoled</item>
+        <item name="strokeColor">@color/md_white_1000_12</item>
+    </style>
 
     <!-- === Custom themes taken from Tachiyomi: https://github.com/tachiyomiorg/tachiyomi === -->
     <style name="Theme.RootlessJamesDSP.Monet" />
