@@ -34,7 +34,7 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
         val screen: PreferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
         val category = PreferenceCategory(requireContext()).apply {
             title = "LV2 plug-ins"
-            summary = "Native LV2 host · Rootless · ARM64"
+            summary = "One active stereo plugin · Rootless · ARM64"
         }
         screen.addPreference(category)
 
@@ -165,6 +165,9 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
                     if (entry.isDirectory) destination.mkdirs()
                     else {
                         destination.parentFile?.mkdirs()
+                        destination.setReadable(true, true)
+                        if (destination.extension.equals("so", ignoreCase = true))
+                            destination.setExecutable(true, true)
                         FileOutputStream(destination).use { output ->
                             while (true) {
                                 val count = zip.read(buffer)
