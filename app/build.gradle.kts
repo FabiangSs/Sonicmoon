@@ -1,5 +1,7 @@
 import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 
+val sonicmoonLv2DepsPrefix = providers.gradleProperty("sonicmoonLv2DepsPrefix").orNull
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -35,6 +37,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments.addAll(listOf("-DANDROID_ARM_NEON=ON"))
+                sonicmoonLv2DepsPrefix?.let { arguments.add("-DSONICMOON_LV2_DEPS_PREFIX=$it") }
                 cFlags.add("-std=gnu11 -Wno-incompatible-pointer-types -Wno-implicit-int -Wno-implicit-function-declaration")
             }
         }
