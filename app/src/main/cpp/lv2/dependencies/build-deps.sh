@@ -144,9 +144,14 @@ meson_options_for() {
 # Print the end of a Meson log to the job output so a failure is readable in the
 # Actions UI without downloading the artifacts.
 show_failure() {
-  local step="$1" pkg="$2" log="$3"
+  local step="$1" pkg="$2" log="$3" line=""
   echo "" >&2
   echo "error: $step failed for $pkg (log: $log)" >&2
+  # Annotations are readable through the check-runs API without a login, so the
+  # real error line stays visible even when the job log needs a session.
+  grep -i "error" "$log" | tail -n 8 | while IFS= read -r line; do
+    echo "::error title=$step $pkg::$line" >&2
+  done
   echo "----- last 60 lines of $log -----" >&2
   tail -n 60 "$log" >&2 || true
   echo "---------------------------------" >&2
