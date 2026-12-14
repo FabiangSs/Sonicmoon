@@ -354,3 +354,12 @@ Los `.so` y `.a` no se publican en el repositorio: se generan solo en Actions.
    de conectar el host.
 4. Conectar el host a `JamesDSPProcess()` detrás de `SONICMOON_LV2_INSERT` y un gate de ABI, con
    el limitador siempre al final.
+
+## 15. Correcciones de entrega y ejecución manual
+
+- Un push a esta rama ejecuta únicamente `static-checks`; no inicia compilaciones nativas ni Gradle.
+- Para compilar dependencias, host ARM64 y pruebas nativas, ejecutar manualmente el workflow con **Actions → LV2 host (Android ARM64) → Run workflow**.
+- La opción `build_android_app` queda desactivada por defecto. Actívala únicamente si también quieres generar el APK Rootless Preview.
+- El prefijo de Lilv usa la ruta Meson `include/lilv-0/lilv/lilv.h`; el workflow comprueba esa ubicación.
+- La función `fetch_package` emite los mensajes y el resultado de SHA-256 por stderr para que la sustitución de comandos capture exclusivamente la ruta del directorio fuente. Esto evita que Meson reciba un argumento de ruta contaminado por logs.
+- Ninguna de estas correcciones equivale a una compilación verificada. La validación de dependencias, CMake, pruebas nativas y APK sigue pendiente de una ejecución de GitHub Actions.
