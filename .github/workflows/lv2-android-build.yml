@@ -17,17 +17,6 @@ on:
   push:
     branches:
       - feat/lv2-host-preparation
-      - feat/lv2-host-android
-    paths:
-      - 'app/src/main/cpp/lv2/**'
-      - 'app/src/main/cpp/libjamesdsp/**'
-      - 'app/src/main/cpp/libjamesdsp-wrapper/**'
-      - 'app/src/main/cpp/CMakeLists.txt'
-      - 'app/src/main/java/**'
-      - 'app/src/main/res/xml/app_preferences.xml'
-      - 'app/build.gradle.kts'
-      - 'docs/LV2_ANDROID_BUILD.md'
-      - '.github/workflows/lv2-android-build.yml'
 
 permissions:
   contents: read
@@ -66,7 +55,6 @@ jobs:
           python3 -c "import yaml; yaml.safe_load(open('.github/workflows/lv2-android-build.yml')); print('workflow YAML OK')"
 
   lv2-deps:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     name: LV2 dependencies (${{ github.event.inputs.api_level || '29' }})
     runs-on: ubuntu-latest
     needs: static-checks
@@ -204,7 +192,6 @@ jobs:
           if-no-files-found: warn
 
   lv2-native-tests:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     name: Native host tests (x86_64)
     runs-on: ubuntu-latest
     needs: static-checks
@@ -263,7 +250,7 @@ jobs:
     name: Sonicmoon APK (${{ matrix.flavor }}, arm64-v8a)
     runs-on: ubuntu-latest
     needs: [lv2-deps]
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_android_app }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_android_app) }}
     strategy:
       matrix:
         flavor: [Rootless]
