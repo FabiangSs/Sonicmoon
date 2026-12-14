@@ -363,3 +363,31 @@ Los `.so` y `.a` no se publican en el repositorio: se generan solo en Actions.
 - El prefijo de Lilv usa la ruta Meson `include/lilv-0/lilv/lilv.h`; el workflow comprueba esa ubicación.
 - La función `fetch_package` emite los mensajes y el resultado de SHA-256 por stderr para que la sustitución de comandos capture exclusivamente la ruta del directorio fuente. Esto evita que Meson reciba un argumento de ruta contaminado por logs.
 - Ninguna de estas correcciones equivale a una compilación verificada. La validación de dependencias, CMake, pruebas nativas y APK sigue pendiente de una ejecución de GitHub Actions.
+
+
+## 16. Integración en la aplicación Rootless
+
+La rama de preparación ahora incorpora una primera integración de extremo a extremo para ARM64:
+
+- El CMake principal agrega el subproyecto LV2 únicamente cuando recibe `SONICMOON_LV2_DEPS_PREFIX` y el ABI es `arm64-v8a`.
+- El puente nativo `sonicmoon_lv2_bridge.c` conecta Lilv con `JamesDSPProcess()`.
+- El punto de procesamiento está después de LiveProg y antes de Crossfeed y del limitador de salida.
+- El puente publica instancias ya creadas desde el hilo de control; el hilo de audio solo ejecuta `sonicmoon_lv2_instance_run()`. El intercambio usa un contador de lectores para retirar la instancia anterior fuera del audio.
+- El host actual activa un plugin estéreo a la vez. El soporte de cadenas múltiples y automatización de controles queda para una iteración posterior.
+- JNI expone descubrimiento, carga, consulta y descarga.
+- En Ajustes aparece **LV2 plug-ins** en las compilaciones Rootless.
+- El importador acepta ZIP de bundles LV2, extrae a `filesDir/lv2`, limita tamaño y número de entradas, y rechaza rutas ZIP inseguras.
+- La selección se guarda y se restaura cuando el servicio Rootless vuelve a iniciarse. Si el servicio está activo, el cambio se envía mediante broadcast local.
+- La ruta root/enhanced no está integrada.
+
+### Uso
+
+1. Construir el APK Rootless ARM64 desde este workflow con `build_android_app=true`.
+2. Abrir Sonicmoon → Ajustes → **LV2 plug-ins**.
+3. Importar un ZIP que contenga el directorio del bundle `.lv2`, con `manifest.ttl` y el binario Android ARM64 del plugin.
+4. Seleccionar el plugin detectado.
+5. Iniciar o reiniciar la sesión Rootless si el servicio no estaba activo al seleccionar el plugin.
+
+### Estado de validación
+
+La integración está implementada en código, pero aún no debe considerarse verificada en ejecución. La confirmación requiere que GitHub Actions compile ARM64 y que el plugin se pruebe en un dispositivo real. El primer objetivo de prueba es el bundle Gain incluido como artefacto de la tarea LV2, importado como ZIP.
