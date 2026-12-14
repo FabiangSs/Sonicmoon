@@ -651,6 +651,10 @@ typedef struct dspsys
 	// Mutex lock(pthread)
 	int isMutexSuccess;
 	pthread_mutex_t m_in_processing;
+	// Optional LV2 graph. The graph is swapped atomically; readers are counted so
+	// the control thread can retire an old graph without freeing it on the audio thread.
+	void *lv2Graph;
+	unsigned int lv2Readers;
 	// Random number and related
 	uint64_t rndstate[2];
 } JamesDSPLib;
@@ -670,6 +674,13 @@ extern void JamesDSPInit(JamesDSPLib *jdsp, int blockSizeMax, float sample_rate)
 extern void JamesDSPSetPostGain(JamesDSPLib *jdsp, double pGaindB);
 extern int JamesDSPGetMutexStatus(JamesDSPLib *jdsp);
 extern void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRefresh);
+// Optional LV2 host bridge (no-op when the ARM64 LV2 module is not linked).
+extern int JamesDSPLv2ListBundle(const char *bundlePath, char *output, size_t outputSize);
+extern int JamesDSPLv2LoadPlugin(JamesDSPLib *jdsp, const char *bundlePath, const char *pluginUri);
+extern void JamesDSPLv2UnloadPlugin(JamesDSPLib *jdsp);
+extern int JamesDSPLv2GetActivePlugin(JamesDSPLib *jdsp, char *output, size_t outputSize);
+extern void JamesDSPLv2Process(JamesDSPLib *jdsp, size_t frames);
+extern void JamesDSPLv2Shutdown(JamesDSPLib *jdsp);
 extern int selectConvPartitions(JamesDSPLib *jdsp, unsigned int impulseLengthActual, unsigned int *seg2Len);
 extern void Convolver1DSwapRuntime(JamesDSPLib *jdsp, JDSPConvRuntime *newRuntime);
 // Limiter
