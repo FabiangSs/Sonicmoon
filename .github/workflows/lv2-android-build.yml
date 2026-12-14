@@ -1,7 +1,7 @@
 name: LV2 host (Android ARM64)
 
-# Builds the optional LV2 module out of tree and checks it.
-# Nothing here links LV2 into the production audio chain, and no release is created.
+# Builds the LV2 module, runs static/native checks, and can build the Rootless ARM64 APK.
+# No release is created and the APK build is opt-in.
 
 on:
   workflow_dispatch:
