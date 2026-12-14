@@ -92,6 +92,11 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        val prefs = requireContext().getSharedPreferences(PREFS_NAME, 0)
+        val bundlePath = prefs.getString(KEY_BUNDLE, null)
+        val pluginUri = prefs.getString(KEY_URI, null)
+        if (!bundlePath.isNullOrBlank() && !pluginUri.isNullOrBlank())
+            loadPluginControls(File(bundlePath), PluginEntry(pluginUri, pluginUri))
     }
 
     private fun refreshStatus() {
@@ -143,8 +148,10 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
             .setTitle("Select LV2 plug-in")
             .setItems(labels) { _, which ->
                 val plugin = plugins[which]
-                requireContext().getSharedPreferences(PREFS_NAME, 0).edit()
-                    .putString(KEY_BUNDLE, bundle.absolutePath)
+                val pluginPrefs = requireContext().getSharedPreferences(PREFS_NAME, 0)
+                val editor = pluginPrefs.edit()
+                pluginPrefs.all.keys.filter { it.startsWith(CONTROL_PREFIX) }.forEach(editor::remove)
+                editor.putString(KEY_BUNDLE, bundle.absolutePath)
                     .putString(KEY_URI, plugin.uri)
                     .putString(KEY_LOAD_STATE, "pending")
                     .apply()
