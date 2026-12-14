@@ -63,4 +63,11 @@
 
     <color name="black">#000000</color>
 
+    <!-- Liquid glass surfaces (light mode), see values-night/colors.xml -->
+    <color name="glass_surface">#EDF7FAFE</color>
+    <color name="glass_surface_variant">#D1E7F0F9</color>
+    <color name="glass_card">#BFFFFFFF</color>
+    <color name="glass_card_stroke">#99FFFFFF</color>
+    <color name="glass_dialog">#F5FBFDFF</color>
+
 </resources>

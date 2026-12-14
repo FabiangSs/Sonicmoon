@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import me.timschneeberger.rootlessjamesdsp.BuildConfig
-import me.timschneeberger.rootlessjamesdsp.api.UserAgentInterceptor
 import me.timschneeberger.rootlessjamesdsp.flavor.updates.model.UpdateCheckResponse
 import me.timschneeberger.rootlessjamesdsp.utils.Result
 import me.timschneeberger.rootlessjamesdsp.utils.extensions.ApiExtensions
@@ -29,7 +28,13 @@ class UpdateCheckClient(val context: Context, callTimeout: Long = 0): KoinCompon
         .Builder()
         .callTimeout(callTimeout, TimeUnit.SECONDS)
         .addInterceptor(PlutoInterceptor())
-        .addInterceptor(UserAgentInterceptor("RootlessJamesDSP v${BuildConfig.VERSION_NAME}"))
+        .addInterceptor { chain ->
+            chain.proceed(
+                chain.request().newBuilder()
+                    .header("User-Agent", "RootlessJamesDSP v${BuildConfig.VERSION_NAME}")
+                    .build()
+            )
+        }
         .build()
 
     private val retrofit: Retrofit = Retrofit.Builder()

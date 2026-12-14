@@ -5,9 +5,10 @@ on:
       - master
   push:
     branches:
-      - master
+      - '**'
     tags:
       - v*
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -17,67 +18,129 @@ jobs:
   build:
     name: Build app
     runs-on: ubuntu-latest
+    # The NDK build needs more heap than the default. Failures print the stack.
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8"
 
     strategy:
       matrix:
         flavor: [Rootless, Root]
-        
+
     steps:
       - id: flavor
-        uses: ASzc/change-string-case-action@v5
+        uses: ASzc/change-string-case-action@v8
         with:
           string: ${{ matrix.flavor }}
-          
+
+      - name: Declare build type and tag
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "BUILD_TYPE=release" >> $GITHUB_ENV
+            echo "VERSION_TAG=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
+          else
+            echo "BUILD_TYPE=preview" >> $GITHUB_ENV
+          fi
+
       - name: Install packages
         run: |
-          sudo apt update
-          sudo apt install rename
-    
+          sudo apt-get update
+          sudo apt-get install -y rename
+
       - name: Clone repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
-          submodules: true
+          submodules: recursive
+
+      - name: Verify FX scope
+        run: |
+          set -e
+          removed_xml="app/src/main/res/xml/dsp_bass_preferences.xml app/src/main/res/xml/dsp_compander_preferences.xml app/src/main/res/xml/dsp_crossfeed_preferences.xml app/src/main/res/xml/dsp_ddc_preferences.xml app/src/main/res/xml/dsp_equalizer_preferences.xml app/src/main/res/xml/dsp_graphiceq_preferences.xml app/src/main/res/xml/dsp_parametriceq_preferences.xml app/src/main/res/xml/dsp_reverb_preferences.xml app/src/main/res/xml/dsp_stereowide_preferences.xml app/src/main/res/xml/dsp_tube_preferences.xml"
+          for f in $removed_xml; do
+            if [ -e "$f" ]; then
+              echo "Extra FX preference is back: $f"
+              exit 1
+            fi
+          done
+          dsp="app/src/main/java/me/timschneeberger/rootlessjamesdsp/fragment/DspFragment.kt"
+          expected="R.xml.dsp_convolver_preferences R.xml.dsp_liveprog_preferences R.xml.dsp_output_control_preferences"
+          actual=$(grep -o 'R.xml.dsp_[a-z_]*' "$dsp" | sort -u | tr '\n' ' ' | sed 's/ $//')
+          if [ "$actual" != "$expected" ]; then
+            echo "Unexpected DSP preference groups: $actual"
+            exit 1
+          fi
+          echo "FX scope OK: convolver, liveprog, output control"
+
+      - name: Check LiveProg presets
+        run: |
+          set -e
+          python3 - <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path('app/src/main/assets/Liveprog')
+          bad = []
+          for p in sorted(root.rglob('*.eel')):
+              text = p.read_text(encoding='utf-8', errors='replace')
+              heads = [m.group(1) for m in re.finditer(r'^\s*@(\w+)', text, re.M)]
+              if 'init' not in heads:
+                  bad.append(f'{p}: missing @init')
+              if 'sample' not in heads:
+                  bad.append(f'{p}: missing @sample')
+              unknown = sorted(set(heads) - {'init', 'slider', 'block', 'sample', 'serialize', 'gfx'})
+              if unknown:
+                  bad.append(f'{p}: unknown section {unknown}')
+          if bad:
+              print('\n'.join(bad))
+              sys.exit(1)
+          print(f'LiveProg presets OK ({len(list(root.rglob("*.eel")))} files)')
+          PY
 
       - name: Validate Gradle Wrapper
-        uses: gradle/wrapper-validation-action@v3
+        uses: gradle/actions/wrapper-validation@v6
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
-          java-version: 17
-          distribution: adopt
+          java-version: '17'
+          distribution: temurin
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache Gradle packages and Android SDK/NDK
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.android/build-cache
+          key: gradle-${{ runner.os }}-${{ matrix.flavor }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'buildSrc/**') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ matrix.flavor }}-
+            gradle-${{ runner.os }}-
 
       - name: Build release app
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: gradle/gradle-command-action@v2
-        with:
-          arguments: assemble${{ matrix.flavor }}FullRelease
+        if: env.BUILD_TYPE == 'release'
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assemble${{ matrix.flavor }}FullRelease
 
       - name: Build preview app
-        if: "!startsWith(github.ref, 'refs/tags/')"
-        uses: gradle/gradle-command-action@v2
-        with:
-          arguments: assemble${{ matrix.flavor }}FullPreview
-          
-      - name: Declare preview build type
-        if: "!startsWith(github.ref, 'refs/tags/')"
+        if: env.BUILD_TYPE == 'preview'
         run: |
-          set -x
-          echo "BUILD_TYPE=preview" >> $GITHUB_ENV
-          
-      - name: Declare release build type
-        if: startsWith(github.ref, 'refs/tags/')
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assemble${{ matrix.flavor }}FullPreview
+
+      - name: Check signing key
+        id: signing
         run: |
-          set -x
-          echo "BUILD_TYPE=release" >> $GITHUB_ENV
-          
-      - name: Get tag name
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          set -x
-          echo "VERSION_TAG=${GITHUB_REF/refs\/tags\//}" >> $GITHUB_ENV
-       
+          if [ -n "${{ secrets.SIGNING_KEYSTORE }}" ]; then
+            echo "available=true" >> $GITHUB_OUTPUT
+          else
+            echo "available=false" >> $GITHUB_OUTPUT
+            echo "Signing key not set; APKs stay unsigned."
+          fi
+
       - name: Sign APKs
+        if: steps.signing.outputs.available == 'true'
         uses: ilharp/sign-android-release@v2
         with:
           buildToolsVersion: 35.0.0
@@ -88,6 +151,7 @@ jobs:
           keyPassword: ${{ secrets.KEY_PASSWORD }}
 
       - name: Rename build artifacts
+        if: steps.signing.outputs.available == 'true'
         run: |
           set -e
           ls -l app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}
@@ -96,49 +160,54 @@ jobs:
           ls -l app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}
 
       - name: Upload build artifact (universal)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: "${{ matrix.flavor }}JamesDSP-universal-preview_apk"
-          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*universal-${{ env.BUILD_TYPE }}-signed.apk
+          name: "${{ matrix.flavor }}JamesDSP-universal-${{ env.BUILD_TYPE }}_apk"
+          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*universal-*.apk
+          if-no-files-found: warn
 
       - name: Upload build artifact (x86)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: "${{ matrix.flavor }}JamesDSP-x86-preview_apk"
-          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*x86-${{ env.BUILD_TYPE }}-signed.apk
-          
+          name: "${{ matrix.flavor }}JamesDSP-x86-${{ env.BUILD_TYPE }}_apk"
+          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*x86-*.apk
+          if-no-files-found: warn
+
       - name: Upload build artifact (x86_64)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: "${{ matrix.flavor }}JamesDSP-x86_64-preview_apk"
-          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*x86_64-${{ env.BUILD_TYPE }}-signed.apk
-          
+          name: "${{ matrix.flavor }}JamesDSP-x86_64-${{ env.BUILD_TYPE }}_apk"
+          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*x86_64-*.apk
+          if-no-files-found: warn
+
       - name: Upload build artifact (armeabi-v7a)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: "${{ matrix.flavor }}JamesDSP-armeabi-v7a-preview_apk"
-          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*armeabi-v7a-${{ env.BUILD_TYPE }}-signed.apk
-               
+          name: "${{ matrix.flavor }}JamesDSP-armeabi-v7a-${{ env.BUILD_TYPE }}_apk"
+          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*armeabi-v7a-*.apk
+          if-no-files-found: warn
+
       - name: Upload build artifact (arm64-v8a)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: "${{ matrix.flavor }}JamesDSP-arm64-v8a-preview_apk"
-          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*arm64-v8a-${{ env.BUILD_TYPE }}-signed.apk
-       
+          name: "${{ matrix.flavor }}JamesDSP-arm64-v8a-${{ env.BUILD_TYPE }}_apk"
+          path: app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*arm64-v8a-*.apk
+          if-no-files-found: warn
+
       - name: Deploy root flavor APKs to the server
         if: ${{ steps.flavor.outputs.lowercase == 'root' && startsWith(github.ref, 'refs/tags/') && github.repository == 'timschneeb/RootlessJamesDSP' }}
-        uses: wlixcc/SFTP-Deploy-Action@v1.2.4
+        uses: wlixcc/SFTP-Deploy-Action@v1.2.6
         with:
-            username: 'tim'
-            server: 'srv1.timschneeberger.me'
-            ssh_private_key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }} 
-            local_path: "app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*universal-${{ env.BUILD_TYPE }}-signed.apk"
-            remote_path: '/srv/http/nightly.timschneeberger.me/jamesdsp-rootfull'
-            sftpArgs: '-o ConnectTimeout=5'
-       
+          username: 'tim'
+          server: 'srv1.timschneeberger.me'
+          ssh_private_key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          local_path: "app/build/outputs/apk/${{ steps.flavor.outputs.lowercase }}Full/${{ env.BUILD_TYPE }}/*universal-${{ env.BUILD_TYPE }}-signed.apk"
+          remote_path: '/srv/http/nightly.timschneeberger.me/jamesdsp-rootfull'
+          sftpArgs: '-o ConnectTimeout=5'
+
       - name: Changelog
         if: startsWith(github.ref, 'refs/tags/')
-        uses: ardalanamini/auto-changelog@v3
+        uses: ardalanamini/auto-changelog@v5
         id: changelog
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -146,16 +215,16 @@ jobs:
           mention-authors: false
           mention-new-contributors: false
           include-compare: true
-          
+
       - name: Read changelog template
         id: changelog_post
         uses: andstor/file-reader-action@v1
         with:
           path: ".github/CHANGELOG_POSTFIX.md"
-          
+
       - name: Create Release
         if: startsWith(github.ref, 'refs/tags/') && github.repository == 'timschneeb/RootlessJamesDSP'
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.VERSION_TAG }}
           name: RootlessJamesDSP ${{ env.VERSION_TAG }}

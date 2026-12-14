@@ -11,6 +11,7 @@
         android:id="@+id/appBarLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@drawable/bg_glass_panel"
         app:liftOnScrollTargetViewId="@id/dsp_scrollview"
         app:liftOnScroll="true"
         android:fitsSystemWindows="true">
@@ -19,6 +20,7 @@
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
+            android:background="@android:color/transparent"
             app:titleCentered="true" />
 
     </com.google.android.material.appbar.AppBarLayout>
@@ -30,6 +32,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:layout_gravity="bottom"
+        android:background="@drawable/bg_glass_panel"
         app:fabAlignmentMode="center"
         app:fabAnchorMode="cradle"
         app:menuAlignmentMode="auto"
