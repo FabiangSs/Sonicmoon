@@ -44,6 +44,13 @@
         app:allowDividerBelow="true" />
 
     <Preference
+        app:key="lv2_plugins"
+        app:title="LV2 plug-ins"
+        app:summary="Import and manage native LV2 effects"
+        app:icon="@drawable/ic_baseline_code_tags_24dp"
+        app:fragment="me.timschneeberger.rootlessjamesdsp.fragment.settings.SettingsLv2Fragment" />
+
+    <Preference
         app:key="@string/key_about"
         app:title="@string/about_settings"
         app:summary="@string/about_settings_summary"
