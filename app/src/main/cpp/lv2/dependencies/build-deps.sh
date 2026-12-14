@@ -163,7 +163,9 @@ fetch_package() {
 
   if [ ! -f "$archive" ]; then
     echo "-- downloading $(basename "$url")" >&2
-    curl -fsSL --retry 3 --retry-delay 2 -o "$archive.part" "$url"
+    # Timeouts keep a stalled download from hanging the CI job for minutes.
+    curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors \
+      --connect-timeout 20 --max-time 300 -o "$archive.part" "$url"
     mv "$archive.part" "$archive"
   fi
 
