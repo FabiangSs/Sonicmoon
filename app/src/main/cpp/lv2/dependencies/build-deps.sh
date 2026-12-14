@@ -151,9 +151,15 @@ show_failure() {
   echo "error: $step failed for $pkg (log: $log)" >&2
   # Annotations are readable through the check-runs API without a login, so the
   # real error line stays visible even when the job log needs a session.
-  grep -i "error" "$log" | tail -n 8 | while IFS= read -r line; do
-    echo "::error title=$step $pkg::$line" >&2
-  done
+  local matches=""
+  if [ -f "$log" ]; then
+    matches="$(grep -iE 'error|failed|fatal|undefined reference|cannot find' "$log" | tail -n 8 || true)"
+  fi
+  if [ -n "$matches" ]; then
+    while IFS= read -r line; do
+      echo "::error title=$step $pkg::$line" >&2
+    done <<< "$matches"
+  fi
   echo "----- last 60 lines of $log -----" >&2
   tail -n 60 "$log" >&2 || true
   echo "---------------------------------" >&2
