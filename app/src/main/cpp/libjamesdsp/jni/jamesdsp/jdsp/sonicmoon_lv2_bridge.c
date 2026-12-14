@@ -196,7 +196,9 @@ int JamesDSPLv2SetControl(JamesDSPLib *jdsp, const char *symbol, float value) {
         for (unsigned i = 0; i < graph->control_count; ++i) {
             SonicmoonLv2PendingControl *control = &graph->controls[i];
             if (strcmp(control->symbol, symbol) == 0) {
-                memcpy(&control->value_bits, &value, sizeof(control->value_bits));
+                uint32_t valueBits = 0;
+                memcpy(&valueBits, &value, sizeof(valueBits));
+                __atomic_store_n(&control->value_bits, valueBits, __ATOMIC_RELEASE);
                 __atomic_store_n(&control->pending, 1u, __ATOMIC_RELEASE);
                 result = SONICMOON_LV2_OK;
                 break;
