@@ -141,6 +141,18 @@ meson_options_for() {
   esac
 }
 
+# Print the end of a Meson log to the job output so a failure is readable in the
+# Actions UI without downloading the artifacts.
+show_failure() {
+  local step="$1" pkg="$2" log="$3"
+  echo "" >&2
+  echo "error: $step failed for $pkg (log: $log)" >&2
+  echo "----- last 60 lines of $log -----" >&2
+  tail -n 60 "$log" >&2 || true
+  echo "---------------------------------" >&2
+  exit 1
+}
+
 fetch_package() {
   local name="$1" version url sha archive
   version="$(eval "printf '%s' \"\${${name^^}_VERSION}\"")"
@@ -177,9 +189,13 @@ for pkg in "${PACKAGES[@]}"; do
     cross_args=(--cross-file "$CROSS_FILE")
   fi
 
+  setup_log="$WORK/meson-setup-$pkg.log"
+  compile_log="$WORK/meson-compile-$pkg.log"
+  install_log="$WORK/meson-install-$pkg.log"
+
   # Word splitting of the option string is intended.
   # shellcheck disable=SC2046
-  meson setup "$builddir" "$srcdir" \
+  if ! meson setup "$builddir" "$srcdir" \
     --prefix "$PREFIX" \
     --libdir lib \
     --default-library static \
@@ -187,10 +203,17 @@ for pkg in "${PACKAGES[@]}"; do
     --wrap-mode nodownload \
     "${cross_args[@]}" \
     $(meson_options_for "$pkg") \
-    > "$WORK/meson-setup-$pkg.log" 2>&1
+    > "$setup_log" 2>&1; then
+    show_failure "meson setup" "$pkg" "$setup_log"
+  fi
 
-  meson compile -C "$builddir" -j "$JOBS" > "$WORK/meson-compile-$pkg.log" 2>&1
-  meson install -C "$builddir" --only-changed > "$WORK/meson-install-$pkg.log" 2>&1
+  if ! meson compile -C "$builddir" -j "$JOBS" > "$compile_log" 2>&1; then
+    show_failure "meson compile" "$pkg" "$compile_log"
+  fi
+
+  if ! meson install -C "$builddir" --only-changed > "$install_log" 2>&1; then
+    show_failure "meson install" "$pkg" "$install_log"
+  fi
 done
 
 echo "== Dependencies installed in $PREFIX"
