@@ -4,6 +4,7 @@
 #include <Log.h>
 
 #include <string>
+#include <cstdio>
 #include <jni.h>
 
 #include "JamesDspWrapper.h"
@@ -851,7 +852,7 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2GetActivePlu
     auto *wrapper = castWrapper(self);
     if (wrapper == nullptr || wrapper->dsp == nullptr) return env->NewStringUTF("");
 
-    char output[SONICMOON_LV2_URI_MAX] = {0};
+    char output[256] = {0};
     if (JamesDSPLv2GetActivePlugin(cast(wrapper->dsp), output, sizeof(output)) != 0)
         return env->NewStringUTF("");
     return env->NewStringUTF(output);
