@@ -21,6 +21,7 @@ typedef struct SonicmoonLv2Graph {
     sonicmoon_lv2_host *host;
     sonicmoon_lv2_instance *instance;
     char uri[SONICMOON_LV2_URI_MAX];
+    char bundle_path[SONICMOON_LV2_BUNDLE_PATH_MAX];
 } SonicmoonLv2Graph;
 
 static void graph_free(SonicmoonLv2Graph *graph) {
@@ -119,6 +120,7 @@ int JamesDSPLv2LoadPlugin(JamesDSPLib *jdsp, const char *bundlePath, const char 
     }
 
     snprintf(next->uri, sizeof(next->uri), "%s", pluginUri);
+    snprintf(next->bundle_path, sizeof(next->bundle_path), "%s", bundlePath);
 
     SonicmoonLv2Graph *old = (SonicmoonLv2Graph *)__atomic_exchange_n(
         &jdsp->lv2Graph, (void *)next, __ATOMIC_SEQ_CST);
@@ -162,6 +164,22 @@ void JamesDSPLv2Process(JamesDSPLib *jdsp, size_t frames) {
     __atomic_sub_fetch(&jdsp->lv2Readers, 1u, __ATOMIC_SEQ_CST);
 }
 
+void JamesDSPLv2RefreshSampleRate(JamesDSPLib *jdsp) {
+    if (!jdsp) return;
+    char bundlePath[SONICMOON_LV2_BUNDLE_PATH_MAX] = {0};
+    char pluginUri[SONICMOON_LV2_URI_MAX] = {0};
+    __atomic_add_fetch(&jdsp->lv2Readers, 1u, __ATOMIC_SEQ_CST);
+    SonicmoonLv2Graph *graph = (SonicmoonLv2Graph *)__atomic_load_n(
+        &jdsp->lv2Graph, __ATOMIC_SEQ_CST);
+    if (graph) {
+        snprintf(bundlePath, sizeof(bundlePath), "%s", graph->bundle_path);
+        snprintf(pluginUri, sizeof(pluginUri), "%s", graph->uri);
+    }
+    __atomic_sub_fetch(&jdsp->lv2Readers, 1u, __ATOMIC_SEQ_CST);
+    if (bundlePath[0] && pluginUri[0])
+        (void)JamesDSPLv2LoadPlugin(jdsp, bundlePath, pluginUri);
+}
+
 void JamesDSPLv2Shutdown(JamesDSPLib *jdsp) {
     JamesDSPLv2UnloadPlugin(jdsp);
 }
@@ -184,6 +202,7 @@ int JamesDSPLv2GetActivePlugin(JamesDSPLib *jdsp, char *output, size_t outputSiz
     return -7;
 }
 void JamesDSPLv2Process(JamesDSPLib *jdsp, size_t frames) { (void)jdsp; (void)frames; }
+void JamesDSPLv2RefreshSampleRate(JamesDSPLib *jdsp) { (void)jdsp; }
 void JamesDSPLv2Shutdown(JamesDSPLib *jdsp) { (void)jdsp; }
 
 #endif
