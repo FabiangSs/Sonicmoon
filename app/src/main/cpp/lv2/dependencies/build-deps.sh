@@ -108,7 +108,9 @@ pkg-config = 'pkg-config'
 
 [properties]
 needs_exe_wrapper = true
-sys_root = '$TOOLCHAIN/sysroot'
+# No sys_root on purpose: Meson prefixes every pkg-config include path with it,
+# so -isystem $PREFIX/include/serd-0 became $SYSROOT$PREFIX/... and sord could
+# not find serd/serd.h. The NDK clang already uses its own sysroot.
 
 [host_machine]
 system = 'android'
