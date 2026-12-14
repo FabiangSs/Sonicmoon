@@ -1,0 +1,189 @@
+/*
+ * Sonicmoon LV2 bridge into JamesDSP.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Control-thread operations build a complete graph and atomically publish it.
+ * The audio thread only reads the published graph and calls run(); no file I/O,
+ * allocation, mutex, plugin discovery, or dlopen occurs in the audio callback.
+ */
+
+#include "jdsp_header.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#ifdef SONICMOON_ENABLE_LV2
+#include "lv2_host.h"
+#include <sched.h>
+#include <stdlib.h>
+
+typedef struct SonicmoonLv2Graph {
+    sonicmoon_lv2_host *host;
+    sonicmoon_lv2_instance *instance;
+    char uri[SONICMOON_LV2_URI_MAX];
+} SonicmoonLv2Graph;
+
+static void graph_free(SonicmoonLv2Graph *graph) {
+    if (!graph) return;
+    if (graph->instance) {
+        sonicmoon_lv2_instance_deactivate(graph->instance);
+        sonicmoon_lv2_instance_free(graph->instance);
+    }
+    if (graph->host) sonicmoon_lv2_host_free(graph->host);
+    free(graph);
+}
+
+static void wait_for_lv2_readers(JamesDSPLib *jdsp) {
+    /* Called only on a control/destruction thread, never from audio processing. */
+    while (__atomic_load_n(&jdsp->lv2Readers, __ATOMIC_SEQ_CST) != 0u) {
+        sched_yield();
+    }
+}
+
+int JamesDSPLv2ListBundle(const char *bundlePath, char *output, size_t outputSize) {
+    if (!bundlePath || !output || outputSize == 0) return SONICMOON_LV2_ERR_ARGUMENT;
+    output[0] = '\0';
+
+    sonicmoon_lv2_host *host = sonicmoon_lv2_host_new();
+    if (!host) return SONICMOON_LV2_ERR_MEMORY;
+
+    sonicmoon_lv2_status status = sonicmoon_lv2_host_add_bundle_path(host, bundlePath);
+    if (status == SONICMOON_LV2_OK) status = sonicmoon_lv2_host_scan(host);
+    if (status != SONICMOON_LV2_OK) {
+        sonicmoon_lv2_host_free(host);
+        return status;
+    }
+
+    const unsigned count = sonicmoon_lv2_host_plugin_count(host);
+    size_t used = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        const sonicmoon_lv2_plugin_info *info = sonicmoon_lv2_host_plugin_at(host, i);
+        if (!info) continue;
+        const int written = snprintf(output + used, outputSize - used,
+                                     "%s\t%s\t%s\n",
+                                     info->uri, info->name, info->author);
+        if (written < 0 || (size_t)written >= outputSize - used) {
+            output[outputSize - 1] = '\0';
+            sonicmoon_lv2_host_free(host);
+            return SONICMOON_LV2_ERR_LIMIT;
+        }
+        used += (size_t)written;
+    }
+
+    sonicmoon_lv2_host_free(host);
+    return (int)count;
+}
+
+int JamesDSPLv2LoadPlugin(JamesDSPLib *jdsp, const char *bundlePath, const char *pluginUri) {
+    if (!jdsp || !bundlePath || !pluginUri || !pluginUri[0]) return SONICMOON_LV2_ERR_ARGUMENT;
+
+    SonicmoonLv2Graph *next = calloc(1, sizeof(*next));
+    if (!next) return SONICMOON_LV2_ERR_MEMORY;
+
+    next->host = sonicmoon_lv2_host_new();
+    if (!next->host) {
+        graph_free(next);
+        return SONICMOON_LV2_ERR_MEMORY;
+    }
+
+    sonicmoon_lv2_status status = sonicmoon_lv2_host_add_bundle_path(next->host, bundlePath);
+    if (status == SONICMOON_LV2_OK) status = sonicmoon_lv2_host_scan(next->host);
+    if (status != SONICMOON_LV2_OK) {
+        graph_free(next);
+        return status;
+    }
+
+    const sonicmoon_lv2_plugin_info *info =
+        sonicmoon_lv2_host_find_plugin(next->host, pluginUri);
+    if (!info) {
+        graph_free(next);
+        return SONICMOON_LV2_ERR_NOT_FOUND;
+    }
+
+    const double rate = jdsp->fs > 0.0f ? (double)jdsp->fs : 48000.0;
+    const uint32_t maxBlock = (uint32_t)(jdsp->blockSizeMax > 0
+        ? jdsp->blockSizeMax : JDSP_MAX_BLOCK_SIZE);
+
+    char error[256] = {0};
+    status = sonicmoon_lv2_host_instantiate(next->host, pluginUri, rate, maxBlock,
+                                            &next->instance, error, sizeof(error));
+    if (status != SONICMOON_LV2_OK) {
+        graph_free(next);
+        return status;
+    }
+
+    status = sonicmoon_lv2_instance_activate(next->instance);
+    if (status != SONICMOON_LV2_OK) {
+        graph_free(next);
+        return status;
+    }
+
+    snprintf(next->uri, sizeof(next->uri), "%s", pluginUri);
+
+    SonicmoonLv2Graph *old = (SonicmoonLv2Graph *)__atomic_exchange_n(
+        &jdsp->lv2Graph, (void *)next, __ATOMIC_SEQ_CST);
+    wait_for_lv2_readers(jdsp);
+    graph_free(old);
+    return SONICMOON_LV2_OK;
+}
+
+void JamesDSPLv2UnloadPlugin(JamesDSPLib *jdsp) {
+    if (!jdsp) return;
+    SonicmoonLv2Graph *old = (SonicmoonLv2Graph *)__atomic_exchange_n(
+        &jdsp->lv2Graph, (void *)0, __ATOMIC_SEQ_CST);
+    wait_for_lv2_readers(jdsp);
+    graph_free(old);
+}
+
+int JamesDSPLv2GetActivePlugin(JamesDSPLib *jdsp, char *output, size_t outputSize) {
+    if (!jdsp || !output || outputSize == 0) return SONICMOON_LV2_ERR_ARGUMENT;
+    output[0] = '\0';
+    __atomic_add_fetch(&jdsp->lv2Readers, 1u, __ATOMIC_SEQ_CST);
+    SonicmoonLv2Graph *graph = (SonicmoonLv2Graph *)__atomic_load_n(
+        &jdsp->lv2Graph, __ATOMIC_SEQ_CST);
+    if (graph) snprintf(output, outputSize, "%s", graph->uri);
+    __atomic_sub_fetch(&jdsp->lv2Readers, 1u, __ATOMIC_SEQ_CST);
+    return graph ? SONICMOON_LV2_OK : SONICMOON_LV2_ERR_NOT_FOUND;
+}
+
+void JamesDSPLv2Process(JamesDSPLib *jdsp, size_t frames) {
+    if (!jdsp || !jdsp->tmpBuffer[0] || !jdsp->tmpBuffer[1] ||
+        frames == 0 || frames > JDSP_MAX_BLOCK_SIZE) return;
+
+    __atomic_add_fetch(&jdsp->lv2Readers, 1u, __ATOMIC_SEQ_CST);
+    SonicmoonLv2Graph *graph = (SonicmoonLv2Graph *)__atomic_load_n(
+        &jdsp->lv2Graph, __ATOMIC_SEQ_CST);
+    if (graph && graph->instance) {
+        (void)sonicmoon_lv2_instance_run(graph->instance,
+                                         jdsp->tmpBuffer[0],
+                                         jdsp->tmpBuffer[1],
+                                         (uint32_t)frames);
+    }
+    __atomic_sub_fetch(&jdsp->lv2Readers, 1u, __ATOMIC_SEQ_CST);
+}
+
+void JamesDSPLv2Shutdown(JamesDSPLib *jdsp) {
+    JamesDSPLv2UnloadPlugin(jdsp);
+}
+
+#else
+
+int JamesDSPLv2ListBundle(const char *bundlePath, char *output, size_t outputSize) {
+    (void)bundlePath;
+    if (output && outputSize) output[0] = '\0';
+    return -7;
+}
+int JamesDSPLv2LoadPlugin(JamesDSPLib *jdsp, const char *bundlePath, const char *pluginUri) {
+    (void)jdsp; (void)bundlePath; (void)pluginUri;
+    return -7;
+}
+void JamesDSPLv2UnloadPlugin(JamesDSPLib *jdsp) { (void)jdsp; }
+int JamesDSPLv2GetActivePlugin(JamesDSPLib *jdsp, char *output, size_t outputSize) {
+    (void)jdsp;
+    if (output && outputSize) output[0] = '\0';
+    return -7;
+}
+void JamesDSPLv2Process(JamesDSPLib *jdsp, size_t frames) { (void)jdsp; (void)frames; }
+void JamesDSPLv2Shutdown(JamesDSPLib *jdsp) { (void)jdsp; }
+
+#endif
