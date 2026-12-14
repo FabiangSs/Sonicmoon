@@ -20,6 +20,13 @@ on:
       - feat/lv2-host-android
     paths:
       - 'app/src/main/cpp/lv2/**'
+      - 'app/src/main/cpp/libjamesdsp/**'
+      - 'app/src/main/cpp/libjamesdsp-wrapper/**'
+      - 'app/src/main/cpp/CMakeLists.txt'
+      - 'app/src/main/java/**'
+      - 'app/src/main/res/xml/app_preferences.xml'
+      - 'app/build.gradle.kts'
+      - 'docs/LV2_ANDROID_BUILD.md'
       - '.github/workflows/lv2-android-build.yml'
 
 permissions:
