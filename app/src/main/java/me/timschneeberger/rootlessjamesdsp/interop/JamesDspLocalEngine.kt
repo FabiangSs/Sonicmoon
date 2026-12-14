@@ -98,6 +98,10 @@ class JamesDspLocalEngine(context: Context, callbacks: JamesDspWrapper.JamesDspC
         return handle != 0L && JamesDspWrapper.lv2LoadPlugin(handle, bundlePath, pluginUri)
     }
 
+    fun setLv2Control(symbol: String, value: Float): Boolean {
+        return handle != 0L && JamesDspWrapper.lv2SetControl(handle, symbol, value)
+    }
+
     fun unloadLv2Plugin() {
         if (handle != 0L) JamesDspWrapper.lv2UnloadPlugin(handle)
     }
