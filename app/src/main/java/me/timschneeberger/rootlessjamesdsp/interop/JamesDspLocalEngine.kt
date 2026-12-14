@@ -93,6 +93,19 @@ class JamesDspLocalEngine(context: Context, callbacks: JamesDspWrapper.JamesDspC
         }
     }
 
+    // LV2 plugin management. These methods are called from the service/control thread.
+    fun loadLv2Plugin(bundlePath: String, pluginUri: String): Boolean {
+        return handle != 0L && JamesDspWrapper.lv2LoadPlugin(handle, bundlePath, pluginUri)
+    }
+
+    fun unloadLv2Plugin() {
+        if (handle != 0L) JamesDspWrapper.lv2UnloadPlugin(handle)
+    }
+
+    fun activeLv2Plugin(): String {
+        return if (handle != 0L) JamesDspWrapper.lv2GetActivePlugin(handle) else ""
+    }
+
     // Effect config
     override fun setOutputControl(threshold: Float, release: Float, postGain: Float): Boolean {
         return JamesDspWrapper.setLimiter(handle, threshold, release) and JamesDspWrapper.setPostGain(handle, postGain)
