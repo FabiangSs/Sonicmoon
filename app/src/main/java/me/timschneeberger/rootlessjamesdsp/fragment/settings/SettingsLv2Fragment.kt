@@ -66,7 +66,7 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
             summary = "Remove the active plug-in from the DSP chain"
             setOnPreferenceClickListener {
                 requireContext().getSharedPreferences(PREFS_NAME, 0).edit()
-                    .remove(KEY_BUNDLE).remove(KEY_URI).apply()
+                    .remove(KEY_BUNDLE).remove(KEY_URI).putString(KEY_LOAD_STATE, "unloaded").apply()
                 requireContext().sendLocalBroadcast(Intent(Constants.ACTION_LV2_UNLOAD_PLUGIN))
                 refreshStatus()
                 true
@@ -88,10 +88,13 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
         val uri = prefs.getString(KEY_URI, null)
         activePreference.summary = uri ?: "None"
         unloadPreference.isEnabled = !uri.isNullOrBlank()
-        statusPreference.summary = if (bundle == null) {
-            "ARM64 native host requires the LV2 dependencies in the APK build"
-        } else {
-            "Bundle stored privately · " + File(bundle).name
+        val loadState = prefs.getString(KEY_LOAD_STATE, "pending")
+        statusPreference.summary = when {
+            bundle == null -> "ARM64 native host requires the LV2 dependencies in the APK build"
+            loadState == "active" -> "Active · " + File(bundle).name
+            loadState == "failed" -> "Load failed · check the plugin ABI and Android LV2 compatibility"
+            loadState == "unloaded" -> "Plugin unloaded"
+            else -> "Saved · will load when the Rootless audio service starts"
         }
     }
 
@@ -131,6 +134,7 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
                 requireContext().getSharedPreferences(PREFS_NAME, 0).edit()
                     .putString(KEY_BUNDLE, bundle.absolutePath)
                     .putString(KEY_URI, plugin.uri)
+                    .putString(KEY_LOAD_STATE, "pending")
                     .apply()
                 requireContext().sendLocalBroadcast(Intent(Constants.ACTION_LV2_LOAD_PLUGIN).apply {
                     putExtra(Constants.EXTRA_LV2_BUNDLE_PATH, bundle.absolutePath)
@@ -204,6 +208,7 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
         private const val PREFS_NAME = "sonicmoon_lv2"
         private const val KEY_BUNDLE = "bundle_path"
         private const val KEY_URI = "plugin_uri"
+        private const val KEY_LOAD_STATE = "load_state"
         private const val MAX_ENTRIES = 2048
         private const val MAX_UNCOMPRESSED_BYTES = 128L * 1024L * 1024L
     }
