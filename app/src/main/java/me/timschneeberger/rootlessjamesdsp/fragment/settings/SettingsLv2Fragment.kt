@@ -8,6 +8,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceScreen
+import androidx.preference.SeekBarPreference
+import androidx.preference.SwitchPreferenceCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -19,12 +21,15 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipInputStream
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Rootless LV2 bundle manager. Imports standard .lv2 bundles from ZIP archives. */
 class SettingsLv2Fragment : SettingsBaseFragment() {
     private lateinit var statusPreference: Preference
     private lateinit var activePreference: Preference
     private lateinit var unloadPreference: Preference
+    private lateinit var controlsCategory: PreferenceCategory
 
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importBundle(uri)
@@ -37,6 +42,13 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
             summary = "One active stereo plugin · Rootless · ARM64"
         }
         screen.addPreference(category)
+
+        controlsCategory = PreferenceCategory(requireContext()).apply {
+            title = "Plugin controls"
+            summary = "Controls exposed by the selected LV2 plug-in"
+            isVisible = false
+        }
+        screen.addPreference(controlsCategory)
 
         statusPreference = Preference(requireContext()).apply {
             title = "Host status"
@@ -143,9 +155,95 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
                 activePreference.summary = plugin.name + "\n" + plugin.uri
                 statusPreference.summary = "Load requested · " + plugin.name
                 unloadPreference.isEnabled = true
+                loadPluginControls(bundle, plugin)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun loadPluginControls(bundle: File, plugin: PluginEntry) {
+        controlsCategory.removeAll()
+        controlsCategory.isVisible = true
+        controlsCategory.summary = "Reading LV2 control ports…"
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val listing = JamesDspWrapper.lv2ListControls(bundle.absolutePath, plugin.uri)
+                    if (listing.startsWith("#ERROR")) error("Could not read controls: $listing")
+                    listing.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
+                        val p = line.split('\t', limit = 6)
+                        if (p.size < 6) null else {
+                            val min = p[2].toFloatOrNull()
+                            val max = p[3].toFloatOrNull()
+                            val default = p[4].toFloatOrNull()
+                            if (min == null || max == null || default == null || max < min) null
+                            else PluginControl(p[0], p[1], min, max, default, p[5] == "1")
+                        }
+                    }.toList()
+                }
+            }
+            result.onSuccess { controls ->
+                controlsCategory.removeAll()
+                controlsCategory.isVisible = controls.isNotEmpty()
+                controlsCategory.summary = if (controls.isEmpty()) "This plug-in exposes no control inputs" else null
+                controls.forEach { control ->
+                    val prefs = requireContext().getSharedPreferences(PREFS_NAME, 0)
+                    val stored = prefs.getFloat(CONTROL_PREFIX + control.symbol, control.defaultValue)
+                        .coerceIn(control.minimum, control.maximum)
+                    if (control.toggled) {
+                        val preference = SwitchPreferenceCompat(requireContext()).apply {
+                            key = "lv2_ui_" + control.symbol
+                            title = control.name
+                            summary = control.symbol
+                            isPersistent = false
+                            isChecked = stored > 0.5f
+                            setOnPreferenceChangeListener { _, newValue ->
+                                applyControl(control.symbol, if (newValue == true) 1f else 0f)
+                                true
+                            }
+                        }
+                        controlsCategory.addPreference(preference)
+                    } else {
+                        val preference = SeekBarPreference(requireContext()).apply {
+                            key = "lv2_ui_" + control.symbol
+                            title = control.name
+                            summary = control.symbol + " · " + String.format(Locale.US, "%.3f", stored)
+                            isPersistent = false
+                            min = 0
+                            max = 1000
+                            seekBarIncrement = 1
+                            showSeekBarValue = true
+                            value = if (control.maximum > control.minimum) {
+                                (((stored - control.minimum) / (control.maximum - control.minimum)) * 1000f)
+                                    .roundToInt().coerceIn(0, 1000)
+                            } else 0
+                            setOnPreferenceChangeListener { _, newValue ->
+                                val progress = (newValue as? Int ?: 0).coerceIn(0, 1000)
+                                val actual = control.minimum +
+                                    (control.maximum - control.minimum) * (progress / 1000f)
+                                summary = control.symbol + " · " + String.format(Locale.US, "%.3f", actual)
+                                applyControl(control.symbol, actual)
+                                true
+                            }
+                        }
+                        controlsCategory.addPreference(preference)
+                    }
+                }
+            }.onFailure {
+                Timber.w(it, "LV2 control metadata could not be loaded")
+                controlsCategory.isVisible = false
+                statusPreference.summary = "Plugin selected; controls unavailable: " + (it.message ?: "unknown")
+            }
+        }
+    }
+
+    private fun applyControl(symbol: String, value: Float) {
+        requireContext().getSharedPreferences(PREFS_NAME, 0).edit()
+            .putFloat(CONTROL_PREFIX + symbol, value).apply()
+        requireContext().sendLocalBroadcast(Intent(Constants.ACTION_LV2_SET_CONTROL).apply {
+            putExtra(Constants.EXTRA_LV2_CONTROL_SYMBOL, symbol)
+            putExtra(Constants.EXTRA_LV2_CONTROL_VALUE, value)
+        })
     }
 
     private fun extractBundle(uri: Uri): File {
@@ -203,12 +301,14 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
     }
 
     private data class PluginEntry(val uri: String, val name: String)
+    private data class PluginControl(val symbol: String, val name: String, val minimum: Float, val maximum: Float, val defaultValue: Float, val toggled: Boolean)
 
     companion object {
         private const val PREFS_NAME = "sonicmoon_lv2"
         private const val KEY_BUNDLE = "bundle_path"
         private const val KEY_URI = "plugin_uri"
         private const val KEY_LOAD_STATE = "load_state"
+        private const val CONTROL_PREFIX = "control_"
         private const val MAX_ENTRIES = 2048
         private const val MAX_UNCOMPRESSED_BYTES = 128L * 1024L * 1024L
     }
