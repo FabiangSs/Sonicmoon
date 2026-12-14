@@ -34,6 +34,12 @@ object JamesDspWrapper {
     external fun setConvolver(self: JamesDspHandle, enable: Boolean, impulseResponse: FloatArray, irChannels: Int, irFrames: Int): Boolean
     external fun setLiveprog(self: JamesDspHandle, enable: Boolean, id: String, liveprogContent: String): Boolean
 
+    // LV2 host (discovery runs on a control/IO thread; activation is routed to the DSP engine)
+    external fun lv2ListBundle(bundlePath: String): String
+    external fun lv2LoadPlugin(self: JamesDspHandle, bundlePath: String, pluginUri: String): Boolean
+    external fun lv2UnloadPlugin(self: JamesDspHandle)
+    external fun lv2GetActivePlugin(self: JamesDspHandle): String
+
     // EEL VM utilities
     external fun enumerateEelVariables(self: JamesDspHandle): ArrayList<EelVmVariable>
     external fun manipulateEelVariable(self: JamesDspHandle, name: String, value: Float): Boolean
