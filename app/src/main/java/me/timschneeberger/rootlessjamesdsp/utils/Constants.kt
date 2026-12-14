@@ -31,11 +31,14 @@ object Constants {
     const val ACTION_BACKUP_RESTORED = BuildConfig.APPLICATION_ID + ".action.backup.RESTORED"
     const val ACTION_LV2_LOAD_PLUGIN = BuildConfig.APPLICATION_ID + ".action.lv2.LOAD_PLUGIN"
     const val ACTION_LV2_UNLOAD_PLUGIN = BuildConfig.APPLICATION_ID + ".action.lv2.UNLOAD_PLUGIN"
+    const val ACTION_LV2_SET_CONTROL = BuildConfig.APPLICATION_ID + ".action.lv2.SET_CONTROL"
 
 
     // Intent extras
     const val EXTRA_SAMPLE_RATE = BuildConfig.APPLICATION_ID + ".extra.service.SAMPLE_RATE"
     const val EXTRA_LV2_BUNDLE_PATH = BuildConfig.APPLICATION_ID + ".extra.lv2.BUNDLE_PATH"
     const val EXTRA_LV2_PLUGIN_URI = BuildConfig.APPLICATION_ID + ".extra.lv2.PLUGIN_URI"
+    const val EXTRA_LV2_CONTROL_SYMBOL = BuildConfig.APPLICATION_ID + ".extra.lv2.CONTROL_SYMBOL"
+    const val EXTRA_LV2_CONTROL_VALUE = BuildConfig.APPLICATION_ID + ".extra.lv2.CONTROL_VALUE"
 
 }
