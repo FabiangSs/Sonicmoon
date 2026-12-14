@@ -36,7 +36,9 @@ object JamesDspWrapper {
 
     // LV2 host (discovery runs on a control/IO thread; activation is routed to the DSP engine)
     external fun lv2ListBundle(bundlePath: String): String
+    external fun lv2ListControls(bundlePath: String, pluginUri: String): String
     external fun lv2LoadPlugin(self: JamesDspHandle, bundlePath: String, pluginUri: String): Boolean
+    external fun lv2SetControl(self: JamesDspHandle, symbol: String, value: Float): Boolean
     external fun lv2UnloadPlugin(self: JamesDspHandle)
     external fun lv2GetActivePlugin(self: JamesDspHandle): String
 
