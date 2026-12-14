@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - '**'
+      - '!feat/lv2-host-preparation'
     tags:
       - v*
   workflow_dispatch:
