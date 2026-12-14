@@ -11,6 +11,7 @@ class SettingsFragment : SettingsBaseFragment() {
 
     private val processing by lazy { findPreference<Preference>(getString(R.string.key_audio_format)) }
     private val troubleshooting by lazy { findPreference<Preference>(getString(R.string.key_troubleshooting)) }
+    private val lv2Plugins by lazy { findPreference<Preference>("lv2_plugins") }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.app_preferences, rootKey)
@@ -23,6 +24,7 @@ class SettingsFragment : SettingsBaseFragment() {
             }
         )
         troubleshooting?.isVisible = isRootless()
+        lv2Plugins?.isVisible = isRootless()
     }
 
     companion object {
