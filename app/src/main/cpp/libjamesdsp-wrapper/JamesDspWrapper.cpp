@@ -809,6 +809,31 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2ListBundle(
     return env->NewStringUTF(output);
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2ListControls(
+    JNIEnv *env, jobject obj, jstring bundlePathObj, jstring pluginUriObj)
+{
+    (void)obj;
+    if (bundlePathObj == nullptr || pluginUriObj == nullptr) return env->NewStringUTF("#ERROR\\t-1");
+    const char *bundlePath = env->GetStringUTFChars(bundlePathObj, nullptr);
+    const char *pluginUri = env->GetStringUTFChars(pluginUriObj, nullptr);
+    if (bundlePath == nullptr || pluginUri == nullptr) {
+        if (bundlePath != nullptr) env->ReleaseStringUTFChars(bundlePathObj, bundlePath);
+        if (pluginUri != nullptr) env->ReleaseStringUTFChars(pluginUriObj, pluginUri);
+        return env->NewStringUTF("#ERROR\\t-2");
+    }
+    char output[16384] = {0};
+    const int result = JamesDSPLv2ListControls(bundlePath, pluginUri, output, sizeof(output));
+    env->ReleaseStringUTFChars(bundlePathObj, bundlePath);
+    env->ReleaseStringUTFChars(pluginUriObj, pluginUri);
+    if (result < 0) {
+        char error[64];
+        snprintf(error, sizeof(error), "#ERROR\\t%d", result);
+        return env->NewStringUTF(error);
+    }
+    return env->NewStringUTF(output);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2LoadPlugin(
     JNIEnv *env, jobject obj, jlong self, jstring bundlePathObj, jstring pluginUriObj)
@@ -829,6 +854,21 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2LoadPlugin(
     const int result = JamesDSPLv2LoadPlugin(cast(wrapper->dsp), bundlePath, pluginUri);
     env->ReleaseStringUTFChars(bundlePathObj, bundlePath);
     env->ReleaseStringUTFChars(pluginUriObj, pluginUri);
+    return result == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2SetControl(
+    JNIEnv *env, jobject obj, jlong self, jstring symbolObj, jfloat value)
+{
+    (void)obj;
+    if (self == 0 || symbolObj == nullptr) return JNI_FALSE;
+    auto *wrapper = castWrapper(self);
+    if (wrapper == nullptr || wrapper->dsp == nullptr) return JNI_FALSE;
+    const char *symbol = env->GetStringUTFChars(symbolObj, nullptr);
+    if (symbol == nullptr) return JNI_FALSE;
+    const int result = JamesDSPLv2SetControl(cast(wrapper->dsp), symbol, value);
+    env->ReleaseStringUTFChars(symbolObj, symbol);
     return result == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
