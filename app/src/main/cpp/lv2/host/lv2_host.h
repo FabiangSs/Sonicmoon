@@ -2,15 +2,16 @@
  * Sonicmoon LV2 host — public C API.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * This host is NOT connected to the production audio chain yet. It exists so that
- * discovery, loading, processing and unloading can be validated on their own
- * (JamesDSPProcess is untouched in this stage).
+ * The host is optionally connected to the Rootless ARM64 JamesDSP processing chain.
+ * The Android app enables it only when the pinned LV2 dependency prefix is passed
+ * to CMake. Root/enhanced and non-ARM64 builds keep the original audio path.
  *
  * Thread model:
  *   - host_new/free, add_bundle_path, scan, instantiate and instance_free do file
  *     I/O, allocation and dlopen. Call them from a control thread only.
- *   - instance_run, instance_set_control and the runtime chain are realtime safe:
- *     no allocation, no file I/O, no locks.
+ *   - instance_run and instance_set_control are realtime-safe operations.
+ *     Sonicmoon's bridge applies UI parameter changes at an audio-block boundary.
+ *     Plugin discovery, instantiation, activation and destruction stay off audio.
  */
 
 #ifndef SONICMOON_LV2_HOST_H
