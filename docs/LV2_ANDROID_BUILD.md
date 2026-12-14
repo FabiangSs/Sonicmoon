@@ -74,11 +74,11 @@ se compilan con `dependencies/build-deps.sh`; ninguna se copia al repositorio.
 | Componente | Versión | URL | SHA-256 |
 |---|---|---|---|
 | lv2 | 1.18.10 | `https://github.com/lv2/lv2/archive/refs/tags/v1.18.10.tar.gz` | `250a9a213551795f7f11ea44ae1013a1a9ee2dbb910dc2616a954797bd0e272f` |
-| zix | 0.6.2 | `https://download.drobilla.net/zix-0.6.2.tar.xz` | `4bc771abf4fcf399ea969a1da6b375f0117784f8fd0e2db356a859f635f616a7` |
-| serd | 0.32.10 | `https://download.drobilla.net/serd-0.32.10.tar.xz` | `b0e93b49e52f01a049475b7886ef140407115a32d3b1e5dc5f95141c88275d1c` |
-| sord | 0.16.20 | `https://download.drobilla.net/sord-0.16.20.tar.xz` | `508b41d6b4f9d5902c9f5b9cf25170d9d0636f68f11bd257c1150497f754a2a4` |
-| sratom | 0.6.14 | `https://download.drobilla.net/sratom-0.6.14.tar.xz` | `9982faf40db83aedd9b3850e499fecd6852b8b4ba6dede514013655cffaca1e6` |
-| lilv | 0.28.0 | `https://download.drobilla.net/lilv-0.28.0.tar.xz` | `8dcb70adb5cf072335115a6b091f4113710bdc73abaadaa3f9e9c1e55957b149` |
+| zix | 0.6.2 | `https://github.com/drobilla/zix/archive/refs/tags/v0.6.2.tar.gz` | `755932ca14023de8822d0cede2442e2850c43b74382f645bf3bd8065454c0e47` |
+| serd | 0.32.10 | `https://github.com/drobilla/serd/archive/refs/tags/v0.32.10.tar.gz` | `3d754863c4910205f126aa031a409b678ee0cd51fe2b5b3b9b9eb7fdfebab74d` |
+| sord | 0.16.20 | `https://github.com/drobilla/sord/archive/refs/tags/v0.16.20.tar.gz` | `700922a39c3b6323ca13d2f03e523fc0a2eed94ae0b4bcee84d4e0faeb95ca7e` |
+| sratom | 0.6.14 | `https://github.com/drobilla/sratom/archive/refs/tags/v0.6.14.tar.gz` | `d597c61a6b51380ba9f0f77fd7bc66854779c8c0edb8e0b495858875ebabd59d` |
+| lilv | 0.28.0 | `https://github.com/drobilla/lilv/archive/refs/tags/v0.28.0.tar.gz` | `8bfff546b92a8b8528327cb5cf47b5a57028319bae3b16fd6fdc1aebb1fa39b6` |
 
 Dependencias transitivas (leídas en cada `meson.build`):
 
