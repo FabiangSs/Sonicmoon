@@ -77,8 +77,13 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
             title = "Unload LV2 plug-in"
             summary = "Remove the active plug-in from the DSP chain"
             setOnPreferenceClickListener {
-                requireContext().getSharedPreferences(PREFS_NAME, 0).edit()
-                    .remove(KEY_BUNDLE).remove(KEY_URI).putString(KEY_LOAD_STATE, "unloaded").apply()
+                val prefs = requireContext().getSharedPreferences(PREFS_NAME, 0)
+                val editor = prefs.edit().remove(KEY_BUNDLE).remove(KEY_URI)
+                    .putString(KEY_LOAD_STATE, "unloaded")
+                prefs.all.keys.filter { it.startsWith(CONTROL_PREFIX) }.forEach { key -> editor.remove(key) }
+                editor.apply()
+                controlsCategory.removeAll()
+                controlsCategory.isVisible = false
                 requireContext().sendLocalBroadcast(Intent(Constants.ACTION_LV2_UNLOAD_PLUGIN))
                 refreshStatus()
                 true
@@ -150,7 +155,7 @@ class SettingsLv2Fragment : SettingsBaseFragment() {
                 val plugin = plugins[which]
                 val pluginPrefs = requireContext().getSharedPreferences(PREFS_NAME, 0)
                 val editor = pluginPrefs.edit()
-                pluginPrefs.all.keys.filter { it.startsWith(CONTROL_PREFIX) }.forEach(editor::remove)
+                pluginPrefs.all.keys.filter { it.startsWith(CONTROL_PREFIX) }.forEach { key -> editor.remove(key) }
                 editor.putString(KEY_BUNDLE, bundle.absolutePath)
                     .putString(KEY_URI, plugin.uri)
                     .putString(KEY_LOAD_STATE, "pending")
