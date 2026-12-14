@@ -9,7 +9,7 @@ and hashes are recorded in `dependencies/versions.env` and `docs/LV2_ANDROID_BUI
 |---|---|---|---|
 | LV2 | 1.18.10 | ISC (some files 0BSD) | David Robillard and LV2 contributors |
 | Lilv | 0.28.0 | ISC | David Robillard and Lilv contributors |
-| Serd | 0.30.16 | ISC | David Robillard and Serd contributors |
+| Serd | 0.32.10 | ISC | David Robillard and Serd contributors |
 | Sord | 0.16.20 | ISC | David Robillard and Sord contributors |
 | Sratom | 0.6.14 | ISC | David Robillard and Sratom contributors |
 | Zix | 0.6.2 | ISC | David Robillard and Zix contributors |

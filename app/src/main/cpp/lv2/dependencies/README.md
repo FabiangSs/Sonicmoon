@@ -9,10 +9,13 @@ Meson.
 |---|---|---|---|
 | lv2 | 1.18.10 | ISC / 0BSD | headers, `.ttl`, `lv2.pc` |
 | zix | 0.6.2 | ISC | `libzix-0.a` |
-| serd | 0.30.16 | ISC | `libserd-0.a` |
+| serd | 0.32.10 | ISC | `libserd-0.a` |
 | sord | 0.16.20 | ISC | `libsord-0.a` |
 | sratom | 0.6.14 | ISC | `libsratom-0.a` |
 | lilv | 0.28.0 | ISC | `liblilv-0.a` |
+
+serd must be 0.32.0 or newer: lilv 0.28.0 uses `SERD_UNSPECIFIED`, which older serd headers do
+not define, and the lilv build then fails.
 
 Versions and hashes live in [versions.env](versions.env). See
 [docs/LV2_ANDROID_BUILD.md](../../../../../../docs/LV2_ANDROID_BUILD.md) for the full build flow.

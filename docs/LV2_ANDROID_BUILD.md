@@ -75,7 +75,7 @@ se compilan con `dependencies/build-deps.sh`; ninguna se copia al repositorio.
 |---|---|---|---|
 | lv2 | 1.18.10 | `https://github.com/lv2/lv2/archive/refs/tags/v1.18.10.tar.gz` | `250a9a213551795f7f11ea44ae1013a1a9ee2dbb910dc2616a954797bd0e272f` |
 | zix | 0.6.2 | `https://download.drobilla.net/zix-0.6.2.tar.xz` | `4bc771abf4fcf399ea969a1da6b375f0117784f8fd0e2db356a859f635f616a7` |
-| serd | 0.30.16 | `https://download.drobilla.net/serd-0.30.16.tar.xz` | `f50f486da519cdd8d03b20c9e42414e459133f5a244411d8e63caef8d9ac9146` |
+| serd | 0.32.10 | `https://download.drobilla.net/serd-0.32.10.tar.xz` | `b0e93b49e52f01a049475b7886ef140407115a32d3b1e5dc5f95141c88275d1c` |
 | sord | 0.16.20 | `https://download.drobilla.net/sord-0.16.20.tar.xz` | `508b41d6b4f9d5902c9f5b9cf25170d9d0636f68f11bd257c1150497f754a2a4` |
 | sratom | 0.6.14 | `https://download.drobilla.net/sratom-0.6.14.tar.xz` | `9982faf40db83aedd9b3850e499fecd6852b8b4ba6dede514013655cffaca1e6` |
 | lilv | 0.28.0 | `https://download.drobilla.net/lilv-0.28.0.tar.xz` | `8dcb70adb5cf072335115a6b091f4113710bdc73abaadaa3f9e9c1e55957b149` |
@@ -91,6 +91,11 @@ sratom→ lv2, serd-0, sord-0, libm
 lilv  → zix-0 >= 0.6.0, serd-0 >= 0.30.10, sord-0 >= 0.16.20,
         lv2 >= 1.18.2, sratom-0 >= 0.6.10, libm, libdl
 ```
+
+**Serd debe ser 0.32.0 o superior.** El `meson.build` de lilv 0.28.0 pide 0.30.10, pero
+`src/load_skimmer.h` y `src/syntax_skimmer.h` usan el atributo `SERD_UNSPECIFIED`, que serd solo
+define desde 0.32.0. Con serd 0.30.16 la compilación de lilv falla con
+`expected ';', ',' or ')' before 'handle'` y `liblilv-0.a` no se genera. Por eso se fija 0.32.10.
 
 Las versiones elegidas cumplen todas esas restricciones. Las librerías se compilan **estáticas**
 (`--default-library static`) y con `-fPIC`.
