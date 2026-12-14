@@ -133,6 +133,15 @@ class RootlessAudioProcessorService : BaseAudioProcessorService() {
         engine = JamesDspLocalEngine(this, ProcessorMessageHandler())
         engine.syncWithPreferences()
 
+        // Restore the optional LV2 plugin before the capture thread starts.
+        val lv2Prefs = getSharedPreferences("sonicmoon_lv2", MODE_PRIVATE)
+        val savedBundle = lv2Prefs.getString("bundle_path", null)
+        val savedUri = lv2Prefs.getString("plugin_uri", null)
+        if (!savedBundle.isNullOrBlank() && !savedUri.isNullOrBlank()) {
+            if (!engine.loadLv2Plugin(savedBundle, savedUri))
+                Timber.w("Could not restore LV2 plugin $savedUri from $savedBundle")
+        }
+
         // Setup general-purpose broadcast receiver
         val filter = IntentFilter()
         filter.addAction(ACTION_PREFERENCES_UPDATED)
@@ -140,6 +149,8 @@ class RootlessAudioProcessorService : BaseAudioProcessorService() {
         filter.addAction(ACTION_SERVICE_RELOAD_LIVEPROG)
         filter.addAction(ACTION_SERVICE_HARD_REBOOT_CORE)
         filter.addAction(ACTION_SERVICE_SOFT_REBOOT_CORE)
+        filter.addAction(Constants.ACTION_LV2_LOAD_PLUGIN)
+        filter.addAction(Constants.ACTION_LV2_UNLOAD_PLUGIN)
         registerLocalReceiver(broadcastReceiver, filter)
 
         // Setup shared preferences
@@ -290,6 +301,21 @@ class RootlessAudioProcessorService : BaseAudioProcessorService() {
                 ACTION_SERVICE_RELOAD_LIVEPROG -> engine.syncWithPreferences(arrayOf(Constants.PREF_LIVEPROG))
                 ACTION_SERVICE_HARD_REBOOT_CORE -> restartRecording()
                 ACTION_SERVICE_SOFT_REBOOT_CORE -> requestAudioRecordRecreation()
+                Constants.ACTION_LV2_LOAD_PLUGIN -> {
+                    val bundlePath = intent.getStringExtra(Constants.EXTRA_LV2_BUNDLE_PATH)
+                    val pluginUri = intent.getStringExtra(Constants.EXTRA_LV2_PLUGIN_URI)
+                    if (bundlePath.isNullOrBlank() || pluginUri.isNullOrBlank()) {
+                        Timber.w("LV2 load request is missing bundle path or plugin URI")
+                    } else if (!engine.loadLv2Plugin(bundlePath, pluginUri)) {
+                        Timber.e("LV2 plugin load failed: $pluginUri")
+                    } else {
+                        Timber.i("LV2 plugin loaded: $pluginUri")
+                    }
+                }
+                Constants.ACTION_LV2_UNLOAD_PLUGIN -> {
+                    engine.unloadLv2Plugin()
+                    Timber.i("LV2 plugin unloaded")
+                }
             }
         }
     }
