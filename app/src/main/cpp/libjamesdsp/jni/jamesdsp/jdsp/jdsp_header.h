@@ -679,6 +679,7 @@ extern int JamesDSPLv2ListBundle(const char *bundlePath, char *output, size_t ou
 extern int JamesDSPLv2LoadPlugin(JamesDSPLib *jdsp, const char *bundlePath, const char *pluginUri);
 extern void JamesDSPLv2UnloadPlugin(JamesDSPLib *jdsp);
 extern int JamesDSPLv2GetActivePlugin(JamesDSPLib *jdsp, char *output, size_t outputSize);
+extern void JamesDSPLv2RefreshSampleRate(JamesDSPLib *jdsp);
 extern void JamesDSPLv2Process(JamesDSPLib *jdsp, size_t frames);
 extern void JamesDSPLv2Shutdown(JamesDSPLib *jdsp);
 extern int selectConvPartitions(JamesDSPLib *jdsp, unsigned int impulseLengthActual, unsigned int *seg2Len);
