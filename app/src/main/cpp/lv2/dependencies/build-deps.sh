@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Build the pinned LV2 host dependencies (lv2, zix, serd, sord, sratom, lilv).
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Usage:
+#   ./build-deps.sh --android --abi arm64-v8a --api-level 29 --out <prefix>
+#   ./build-deps.sh --native --out <prefix>
+#
+# Options:
+#   --android          Cross-compile with the Android NDK (default: --native).
+#   --native           Build for the machine that runs the script (used for tests).
+#   --abi <abi>        Android ABI. Only arm64-v8a is supported at this stage.
+#   --api-level <n>    Android API level, default 29 (Sonicmoon minSdk).
+#   --out <prefix>     Install prefix. Default: <this dir>/prefix/<mode>-<abi>.
+#   --jobs <n>         Parallel build jobs. Default: CPU count.
+#   --ndk <path>       NDK path. Default: $ANDROID_NDK_HOME or $ANDROID_NDK_LATEST_HOME.
+#
+# Requirements: curl, tar, sha256sum, meson, ninja, and for --android the NDK.
+#
+# Output layout (prefix):
+#   include/lv2/...        LV2 headers
+#   include/lilv/lilv.h    Lilv headers
+#   include/serd-0/...     Serd/Sord/Sratom/Zix headers
+#   lib/lib*.a             Static libraries
+#   lib/pkgconfig/*.pc     pkg-config files
+#
+# Nothing here is run in the Freebuff sandbox. GitHub Actions runs it.
+
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+MODE="native"
+ABI="arm64-v8a"
+API_LEVEL="29"
+PREFIX=""
+JOBS=""
+NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}"
+CACHE_DIR="${SONICMOON_LV2_DEPS_CACHE:-$HERE/.cache}"
+
+PACKAGES=(lv2 zix serd sord sratom lilv)
+
+usage() {
+  sed -n '5,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --android) MODE="android"; shift ;;
+    --native) MODE="native"; shift ;;
+    --abi) ABI="$2"; shift 2 ;;
+    --api-level) API_LEVEL="$2"; shift 2 ;;
+    --out) PREFIX="$2"; shift 2 ;;
+    --jobs) JOBS="$2"; shift 2 ;;
+    --ndk) NDK="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "error: unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [ -z "$JOBS" ]; then
+  JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
+fi
+
+if [ -z "$PREFIX" ]; then
+  if [ "$MODE" = "android" ]; then
+    PREFIX="$HERE/prefix/$ABI"
+  else
+    PREFIX="$HERE/prefix/native"
+  fi
+fi
+
+# shellcheck disable=SC1091
+source "$HERE/versions.env"
+
+WORK="$PREFIX/.build"
+mkdir -p "$PREFIX" "$WORK" "$CACHE_DIR"
+
+CROSS_FILE=""
+
+if [ "$MODE" = "android" ]; then
+  case "$ABI" in
+    arm64-v8a) TRIPLE="aarch64-linux-android" ;;
+    *) echo "error: ABI '$ABI' is not supported yet; only arm64-v8a is enabled" >&2; exit 2 ;;
+  esac
+
+  if [ -z "$NDK" ]; then
+    echo "error: --android needs an NDK. Set ANDROID_NDK_HOME or pass --ndk." >&2
+    exit 2
+  fi
+
+  NDK_HOST_TAG="${NDK_HOST_TAG:-linux-x86_64}"
+  TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/$NDK_HOST_TAG"
+
+  if [ ! -d "$TOOLCHAIN" ]; then
+    echo "error: NDK toolchain not found at $TOOLCHAIN" >&2
+    exit 2
+  fi
+
+  CROSS_FILE="$WORK/android-$ABI-$API_LEVEL.ini"
+  cat > "$CROSS_FILE" <<EOF
+[binaries]
+c = '$TOOLCHAIN/bin/${TRIPLE}${API_LEVEL}-clang'
+ar = '$TOOLCHAIN/bin/llvm-ar'
+strip = '$TOOLCHAIN/bin/llvm-strip'
+ranlib = '$TOOLCHAIN/bin/llvm-ranlib'
+pkg-config = 'pkg-config'
+
+[properties]
+needs_exe_wrapper = true
+sys_root = '$TOOLCHAIN/sysroot'
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+
+[built-in options]
+c_args = ['-fPIC', '-D_GNU_SOURCE', '-D_POSIX_C_SOURCE=200809L', '-D__ANDROID_API__=${API_LEVEL}']
+c_link_args = []
+EOF
+
+  echo "== Android cross build: abi=$ABI api=$API_LEVEL ndk=$NDK"
+else
+  echo "== Native build for LV2 host tests"
+fi
+
+export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
+
+meson_options_for() {
+  case "$1" in
+    lv2)    echo "-Dtests=disabled -Dplugins=disabled -Ddocs=disabled" ;;
+    zix)    echo "-Dtests=disabled -Dtests_cpp=disabled -Dbenchmarks=disabled -Ddocs=disabled -Dhtml=disabled" ;;
+    serd)   echo "-Dtests=disabled -Dtools=disabled -Ddocs=disabled" ;;
+    sord)   echo "-Dtests=disabled -Dtools=disabled -Ddocs=disabled -Dman=disabled" ;;
+    sratom) echo "-Dtests=disabled -Ddocs=disabled" ;;
+    lilv)   echo "-Dtests=disabled -Dtools=disabled -Ddocs=disabled -Dbindings_py=disabled -Dbindings_cpp=disabled -Ddynmanifest=disabled" ;;
+    *) echo "" ;;
+  esac
+}
+
+fetch_package() {
+  local name="$1" version url sha archive
+  version="$(eval "printf '%s' \"\${${name^^}_VERSION}\"")"
+  url="$(eval "printf '%s' \"\${${name^^}_URL}\"")"
+  sha="$(eval "printf '%s' \"\${${name^^}_SHA256}\"")"
+
+  archive="$CACHE_DIR/$(basename "$url")"
+
+  if [ ! -f "$archive" ]; then
+    echo "-- downloading $(basename "$url")"
+    curl -fsSL --retry 3 --retry-delay 2 -o "$archive.part" "$url"
+    mv "$archive.part" "$archive"
+  fi
+
+  echo "$sha  $archive" | sha256sum -c -
+
+  if [ ! -d "$WORK/$name-$version" ]; then
+    tar -xf "$archive" -C "$WORK"
+  fi
+
+  echo "$WORK/$name-$version"
+}
+
+for pkg in "${PACKAGES[@]}"; do
+  srcdir="$(fetch_package "$pkg")"
+  builddir="$WORK/build-$pkg-$MODE-$ABI"
+
+  echo "== $pkg: $srcdir -> $builddir"
+
+  rm -rf "$builddir"
+
+  cross_args=()
+  if [ "$MODE" = "android" ]; then
+    cross_args=(--cross-file "$CROSS_FILE")
+  fi
+
+  # Word splitting of the option string is intended.
+  # shellcheck disable=SC2046
+  meson setup "$builddir" "$srcdir" \
+    --prefix "$PREFIX" \
+    --libdir lib \
+    --default-library static \
+    --buildtype release \
+    --wrap-mode nodownload \
+    "${cross_args[@]}" \
+    $(meson_options_for "$pkg") \
+    > "$WORK/meson-setup-$pkg.log" 2>&1
+
+  meson compile -C "$builddir" -j "$JOBS" > "$WORK/meson-compile-$pkg.log" 2>&1
+  meson install -C "$builddir" --only-changed > "$WORK/meson-install-$pkg.log" 2>&1
+done
+
+echo "== Dependencies installed in $PREFIX"
+find "$PREFIX/include" -maxdepth 1 -mindepth 1 -type d | sort
+find "$PREFIX/lib" -maxdepth 1 -name '*.a' | sort
