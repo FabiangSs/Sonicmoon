@@ -167,7 +167,7 @@ target_link_libraries(sonicmoon_lv2_host PUBLIC ${SONICMOON_LV2_DEP_LIBRARIES})
 
 if(ANDROID)
   find_library(SONICMOON_LV2_ANDROID_LOG_LIBRARY log)
-  target_link_libraries(sonicmoon_lv2_host PUBLIC ${SONICMOON_LV2_ANDROID_LOG_LIBRARY} dl)
+  target_link_libraries(sonicmoon_lv2_host PUBLIC ${SONICMOON_LV2_ANDROID_LOG_LIBRARY} dl m)
   target_compile_definitions(sonicmoon_lv2_host PUBLIC SONICMOON_LV2_ANDROID=1)
 else()
   target_link_libraries(sonicmoon_lv2_host PUBLIC m ${CMAKE_DL_LIBS} pthread)
