@@ -676,6 +676,8 @@ extern int JamesDSPGetMutexStatus(JamesDSPLib *jdsp);
 extern void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRefresh);
 // Optional LV2 host bridge (no-op when the ARM64 LV2 module is not linked).
 extern int JamesDSPLv2ListBundle(const char *bundlePath, char *output, size_t outputSize);
+extern int JamesDSPLv2ListControls(const char *bundlePath, const char *pluginUri, char *output, size_t outputSize);
+extern int JamesDSPLv2SetControl(JamesDSPLib *jdsp, const char *symbol, float value);
 extern int JamesDSPLv2LoadPlugin(JamesDSPLib *jdsp, const char *bundlePath, const char *pluginUri);
 extern void JamesDSPLv2UnloadPlugin(JamesDSPLib *jdsp);
 extern int JamesDSPLv2GetActivePlugin(JamesDSPLib *jdsp, char *output, size_t outputSize);
