@@ -391,3 +391,6 @@ La rama de preparación ahora incorpora una primera integración de extremo a ex
 ### Estado de validación
 
 La integración está implementada en código, pero aún no debe considerarse verificada en ejecución. La confirmación requiere que GitHub Actions compile ARM64 y que el plugin se pruebe en un dispositivo real. El primer objetivo de prueba es el bundle Gain incluido como artefacto de la tarea LV2, importado como ZIP.
+
+
+**Current UI limitation:** this first integration imports, discovers, activates and unloads one stereo LV2 plugin at a time. Generic per-plugin control widgets and multi-plugin chains are not yet exposed in the UI.
