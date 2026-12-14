@@ -1,3 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <dimen name="corner_radius">20dp</dimen>
+
+    <!-- Redesign spacing scale -->
+    <dimen name="ui_page_margin">16dp</dimen>
+    <dimen name="ui_card_radius">20dp</dimen>
+    <dimen name="ui_card_gap">12dp</dimen>
+    <dimen name="ui_card_padding">16dp</dimen>
+    <dimen name="ui_row_padding_start">16dp</dimen>
+    <dimen name="ui_row_padding_end">16dp</dimen>
+    <dimen name="ui_section_gap">18dp</dimen>
 </resources>

@@ -7,11 +7,26 @@
         <item name="android:divider">@color/divider_default</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
 
-        <!-- Liquid glass: soft aurora background under translucent surfaces -->
-        <item name="android:windowBackground">@drawable/bg_liquid_glass</item>
+        <!-- Redesign: soft blue to mint background under flat white surfaces -->
+        <item name="android:windowBackground">@drawable/bg_app_background</item>
         <item name="android:backgroundDimAmount">0.32</item>
-        <item name="colorSurface">@color/glass_surface</item>
-        <item name="colorSurfaceVariant">@color/glass_surface_variant</item>
+        <item name="android:colorBackground">@color/ui_background</item>
+        <item name="android:navigationBarColor">@color/ui_background</item>
+
+        <!-- Redesign palette (palette styles override these) -->
+        <item name="colorPrimary">@color/ui_accent</item>
+        <item name="colorOnPrimary">@color/md_white_1000</item>
+        <item name="colorPrimaryContainer">@color/ui_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/ui_on_accent_soft</item>
+        <item name="colorSecondary">@color/ui_accent_teal</item>
+        <item name="colorOnSecondary">@color/md_white_1000</item>
+        <item name="colorSecondaryContainer">@color/ui_accent_soft</item>
+        <item name="colorOnSecondaryContainer">@color/ui_on_accent_soft</item>
+        <item name="colorSurface">@color/ui_surface</item>
+        <item name="colorOnSurface">@color/ui_on_surface</item>
+        <item name="colorSurfaceVariant">@color/ui_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/ui_text_secondary</item>
+        <item name="colorOutline">@color/ui_outline</item>
 
         <!-- Ripples -->
         <!--<item name="colorControlHighlight">?attr/colorSurfaceVariant</item>-->
@@ -59,7 +74,15 @@
 
     <style name="AppTheme.AlertDialogTheme" parent="@style/ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="dialogCornerRadius">28dp</item>
-        <item name="colorBackgroundFloating">@color/glass_dialog</item>
+        <item name="colorBackgroundFloating">@color/ui_surface</item>
+        <item name="colorSurface">@color/ui_surface</item>
+    </style>
+
+    <!-- Toolbar title: calm, slightly tighter than the Material default -->
+    <style name="TextAppearance.RootlessJamesDSP.Toolbar" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:letterSpacing">0</item>
     </style>
 
     <style name="Theme.RootlessJamesDSP.SearchButton" parent="Widget.AppCompat.ImageButton">
@@ -68,19 +91,24 @@
         <item name="android:background">?attr/actionBarItemBackground</item>
     </style>
 
-    <!-- Frosted panel: translucent fill, light edge, flat shadow -->
+    <!-- Flat card: white fill, hairline edge, very soft shadow -->
     <style name="Theme.RootlessJamesDSP.CardView" parent="Widget.Material3.CardView.Elevated">
-        <item name="cardBackgroundColor">@color/glass_card</item>
-        <item name="strokeColor">@color/glass_card_stroke</item>
+        <item name="cardBackgroundColor">@color/ui_card</item>
+        <item name="strokeColor">@color/ui_card_stroke</item>
         <item name="strokeWidth">1dp</item>
         <item name="cardCornerRadius">@dimen/corner_radius</item>
-        <item name="cardElevation">0dp</item>
+        <item name="cardElevation">1dp</item>
     </style>
 
-    <!-- Applied after the color palettes so every theme gets the glass look -->
+    <!-- Applied after the color palettes so every theme gets the same surfaces -->
     <style name="ThemeOverlay.RootlessJamesDSP.Glass" parent="">
-        <item name="colorSurface">@color/glass_surface</item>
-        <item name="colorSurfaceVariant">@color/glass_surface_variant</item>
+        <item name="colorSurface">@color/ui_surface</item>
+        <item name="colorOnSurface">@color/ui_on_surface</item>
+        <item name="colorSurfaceVariant">@color/ui_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/ui_text_secondary</item>
+        <item name="colorOutline">@color/ui_outline</item>
+        <item name="colorSecondaryContainer">@color/ui_accent_soft</item>
+        <item name="colorOnSecondaryContainer">@color/ui_on_accent_soft</item>
         <item name="materialCardViewStyle">@style/Theme.RootlessJamesDSP.CardView</item>
         <item name="cardCornerRadius">@dimen/corner_radius</item>
         <item name="android:backgroundDimAmount">0.32</item>

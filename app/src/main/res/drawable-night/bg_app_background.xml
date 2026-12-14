@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark counterpart of the app background. Keeps the blue/mint glow, low contrast. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#FF0B1421"
+                android:endColor="#FF0A1922"
+                android:startColor="#FF09111E"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.92"
+                android:centerY="0.0"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="560dp"
+                android:startColor="#333F9BE0"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.06"
+                android:centerY="0.96"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="520dp"
+                android:startColor="#2622C3A6"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

@@ -5,5 +5,5 @@
     <item android:state_selected="true"
         android:color="?attr/colorPrimaryContainer" />
     <item android:state_selected="false"
-        android:color="?attr/colorSurfaceVariant" />
+        android:color="?attr/colorSurface" />
 </selector>

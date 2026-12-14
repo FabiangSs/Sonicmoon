@@ -11,7 +11,8 @@
         android:id="@+id/appBarLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_glass_panel"
+        android:background="@android:color/transparent"
+        app:elevation="0dp"
         app:liftOnScrollTargetViewId="@id/dsp_scrollview"
         app:liftOnScroll="true"
         android:fitsSystemWindows="true">
@@ -21,7 +22,7 @@
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@android:color/transparent"
-            app:titleCentered="true" />
+            app:titleTextAppearance="@style/TextAppearance.RootlessJamesDSP.Toolbar" />
 
     </com.google.android.material.appbar.AppBarLayout>
 
@@ -32,7 +33,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:layout_gravity="bottom"
-        android:background="@drawable/bg_glass_panel"
+        android:background="@drawable/bg_bottom_bar"
         app:fabAlignmentMode="center"
         app:fabAnchorMode="cradle"
         app:menuAlignmentMode="auto"
