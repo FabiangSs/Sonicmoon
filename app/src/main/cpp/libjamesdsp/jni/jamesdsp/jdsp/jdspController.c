@@ -1305,6 +1305,8 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 	/* Keep srate in the EEL VM in sync and let the script recalculate. */
 	LiveProgNotifySampleRate(jdsp);
 	jdsp_unlock(jdsp);
+	// LV2 plugins are instantiated at the engine's internal sample rate.
+	JamesDSPLv2RefreshSampleRate(jdsp);
 }
 void JamesDSPFree(JamesDSPLib *jdsp)
 {
