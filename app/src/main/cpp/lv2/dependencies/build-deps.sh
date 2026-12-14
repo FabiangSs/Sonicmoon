@@ -19,7 +19,7 @@
 #
 # Output layout (prefix):
 #   include/lv2/...        LV2 headers
-#   include/lilv/lilv.h    Lilv headers
+#   include/lilv-0/lilv/lilv.h Lilv headers
 #   include/serd-0/...     Serd/Sord/Sratom/Zix headers
 #   lib/lib*.a             Static libraries
 #   lib/pkgconfig/*.pc     pkg-config files
@@ -150,12 +150,12 @@ fetch_package() {
   archive="$CACHE_DIR/$(basename "$url")"
 
   if [ ! -f "$archive" ]; then
-    echo "-- downloading $(basename "$url")"
+    echo "-- downloading $(basename "$url")" >&2
     curl -fsSL --retry 3 --retry-delay 2 -o "$archive.part" "$url"
     mv "$archive.part" "$archive"
   fi
 
-  echo "$sha  $archive" | sha256sum -c -
+  echo "$sha  $archive" | sha256sum -c - >&2
 
   if [ ! -d "$WORK/$name-$version" ]; then
     tar -xf "$archive" -C "$WORK"
