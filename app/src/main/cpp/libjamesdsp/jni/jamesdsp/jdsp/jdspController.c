@@ -525,6 +525,10 @@ void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 	// Live programmable (lock-free; compilation is excluded by an atomic gate)
 	if (jdsp->liveprogEnabled)
 		LiveProgProcess(jdsp, n);
+	// LV2 effects run after LiveProg and before crossfeed/output limiting.
+	// Plugin loading/unloading happens on the control thread; this call performs
+	// only the already-instantiated plugin's realtime run().
+	JamesDSPLv2Process(jdsp, n);
 	// BS2B
 	if (jdsp->crossfeedEnabled)
 		CrossfeedProcess(jdsp, n);
@@ -1304,6 +1308,8 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 }
 void JamesDSPFree(JamesDSPLib *jdsp)
 {
+	// The audio processor is stopped before this destructor is called.
+	JamesDSPLv2Shutdown(jdsp);
 	jdsp_lock(jdsp);
 	StereoEnhancementDestructor(jdsp);
 	CompressorDestructor(jdsp);
