@@ -1,9 +1,9 @@
 # Sonicmoon LV2 host — standalone CMake project (stage 2)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# This project is intentionally NOT included by app/src/main/cpp/CMakeLists.txt.
-# It builds an isolated LV2 host, a test gain plugin and native tests so that the
-# host can be validated before it is connected to the production audio chain.
+# This subproject can be built standalone for tests or included optionally by the
+# app CMake project when a pinned ARM64 dependency prefix is supplied. The app
+# bridge connects the host to JamesDSPProcess only in that configured ARM64 build.
 #
 # Android (GitHub Actions):
 #   cmake -S app/src/main/cpp/lv2 -B build/lv2-android -G Ninja \
@@ -31,8 +31,7 @@ if(NOT SONICMOON_ENABLE_LV2)
   return()
 endif()
 
-# Only arm64-v8a is supported in this stage. This project is standalone, so nothing
-# links it into the production APK yet.
+# Only arm64-v8a is supported for the Android app integration at this stage.
 if(ANDROID_ABI AND NOT ANDROID_ABI STREQUAL "arm64-v8a")
   message(FATAL_ERROR
     "Sonicmoon LV2 supports only arm64-v8a at this stage (ANDROID_ABI=${ANDROID_ABI}). "
