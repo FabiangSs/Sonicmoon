@@ -144,7 +144,21 @@ static sonicmoon_lv2_status load_bundles(sonicmoon_lv2_host *host) {
       continue;
     }
 
-    LilvNode *bundle_uri = lilv_new_file_uri(host->world, NULL, path);
+    /* lilv reads manifest.ttl and resolves rdfs:seeAlso against the bundle
+     * URI. Without the trailing slash the URI names a file, so <gain.ttl>
+     * resolves to the parent directory and the port metadata is lost. */
+    char bundle_dir[SONICMOON_LV2_BUNDLE_PATH_MAX + 2];
+    size_t dir_length = strlen(path);
+    if (dir_length > SONICMOON_LV2_BUNDLE_PATH_MAX) {
+      dir_length = SONICMOON_LV2_BUNDLE_PATH_MAX;
+    }
+    memcpy(bundle_dir, path, dir_length);
+    if (dir_length == 0 || bundle_dir[dir_length - 1] != '/') {
+      bundle_dir[dir_length++] = '/';
+    }
+    bundle_dir[dir_length] = '\0';
+
+    LilvNode *bundle_uri = lilv_new_file_uri(host->world, NULL, bundle_dir);
     if (!bundle_uri) {
       sonicmoon_lv2_loge("cannot build a file URI for %s", path);
       return SONICMOON_LV2_ERR_WORLD;
