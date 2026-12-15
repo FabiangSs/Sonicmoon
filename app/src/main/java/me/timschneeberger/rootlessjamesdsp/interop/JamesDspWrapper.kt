@@ -30,8 +30,17 @@ object JamesDspWrapper {
     // Effect config
     external fun setLimiter(self: JamesDspHandle, threshold: Float, release: Float): Boolean
     external fun setPostGain(self: JamesDspHandle, postGain: Float): Boolean
+    external fun setDither(self: JamesDspHandle, mode: Int): Boolean
     external fun setConvolver(self: JamesDspHandle, enable: Boolean, impulseResponse: FloatArray, irChannels: Int, irFrames: Int): Boolean
     external fun setLiveprog(self: JamesDspHandle, enable: Boolean, id: String, liveprogContent: String): Boolean
+
+    // LV2 host (discovery runs on a control/IO thread; activation is routed to the DSP engine)
+    external fun lv2ListBundle(bundlePath: String): String
+    external fun lv2ListControls(bundlePath: String, pluginUri: String): String
+    external fun lv2LoadPlugin(self: JamesDspHandle, bundlePath: String, pluginUri: String): Boolean
+    external fun lv2SetControl(self: JamesDspHandle, symbol: String, value: Float): Boolean
+    external fun lv2UnloadPlugin(self: JamesDspHandle)
+    external fun lv2GetActivePlugin(self: JamesDspHandle): String
 
     // EEL VM utilities
     external fun enumerateEelVariables(self: JamesDspHandle): ArrayList<EelVmVariable>

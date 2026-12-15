@@ -4,6 +4,7 @@
 #include <Log.h>
 
 #include <string>
+#include <cstdio>
 #include <jni.h>
 
 #include "JamesDspWrapper.h"
@@ -354,6 +355,15 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setPostGain(JNI
 {
     DECLARE_DSP_B
     JamesDSPSetPostGain(dsp, gain);
+    return true;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setDither(JNIEnv *env, jobject obj, jlong self, jint mode)
+{
+    DECLARE_DSP_B
+    /* 0 = off, 1 = TPDF, 2 = TPDF + noise shaping */
+    JamesDSPSetDither(dsp, (int)mode);
     return true;
 }
 
@@ -773,4 +783,117 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *, void *)
 #endif
     LOGD("JNI_OnLoad called")
     return JNI_VERSION_1_6;
+}
+
+
+/* LV2 manager bridge. Bundle discovery and plugin instantiation run on the
+ * caller/control thread. The audio callback only sees the published native graph. */
+extern "C" JNIEXPORT jstring JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2ListBundle(
+    JNIEnv *env, jobject obj, jstring bundlePathObj)
+{
+    (void)obj;
+    if (bundlePathObj == nullptr) return env->NewStringUTF("#ERROR\\t-1");
+    const char *bundlePath = env->GetStringUTFChars(bundlePathObj, nullptr);
+    if (bundlePath == nullptr) return env->NewStringUTF("#ERROR\\t-2");
+
+    char output[32768] = {0};
+    const int result = JamesDSPLv2ListBundle(bundlePath, output, sizeof(output));
+    env->ReleaseStringUTFChars(bundlePathObj, bundlePath);
+
+    if (result < 0) {
+        char error[64];
+        snprintf(error, sizeof(error), "#ERROR\\t%d", result);
+        return env->NewStringUTF(error);
+    }
+    return env->NewStringUTF(output);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2ListControls(
+    JNIEnv *env, jobject obj, jstring bundlePathObj, jstring pluginUriObj)
+{
+    (void)obj;
+    if (bundlePathObj == nullptr || pluginUriObj == nullptr) return env->NewStringUTF("#ERROR\\t-1");
+    const char *bundlePath = env->GetStringUTFChars(bundlePathObj, nullptr);
+    const char *pluginUri = env->GetStringUTFChars(pluginUriObj, nullptr);
+    if (bundlePath == nullptr || pluginUri == nullptr) {
+        if (bundlePath != nullptr) env->ReleaseStringUTFChars(bundlePathObj, bundlePath);
+        if (pluginUri != nullptr) env->ReleaseStringUTFChars(pluginUriObj, pluginUri);
+        return env->NewStringUTF("#ERROR\\t-2");
+    }
+    char output[16384] = {0};
+    const int result = JamesDSPLv2ListControls(bundlePath, pluginUri, output, sizeof(output));
+    env->ReleaseStringUTFChars(bundlePathObj, bundlePath);
+    env->ReleaseStringUTFChars(pluginUriObj, pluginUri);
+    if (result < 0) {
+        char error[64];
+        snprintf(error, sizeof(error), "#ERROR\\t%d", result);
+        return env->NewStringUTF(error);
+    }
+    return env->NewStringUTF(output);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2LoadPlugin(
+    JNIEnv *env, jobject obj, jlong self, jstring bundlePathObj, jstring pluginUriObj)
+{
+    (void)obj;
+    if (self == 0 || bundlePathObj == nullptr || pluginUriObj == nullptr) return JNI_FALSE;
+    auto *wrapper = castWrapper(self);
+    if (wrapper == nullptr || wrapper->dsp == nullptr) return JNI_FALSE;
+
+    const char *bundlePath = env->GetStringUTFChars(bundlePathObj, nullptr);
+    const char *pluginUri = env->GetStringUTFChars(pluginUriObj, nullptr);
+    if (bundlePath == nullptr || pluginUri == nullptr) {
+        if (bundlePath != nullptr) env->ReleaseStringUTFChars(bundlePathObj, bundlePath);
+        if (pluginUri != nullptr) env->ReleaseStringUTFChars(pluginUriObj, pluginUri);
+        return JNI_FALSE;
+    }
+
+    const int result = JamesDSPLv2LoadPlugin(cast(wrapper->dsp), bundlePath, pluginUri);
+    env->ReleaseStringUTFChars(bundlePathObj, bundlePath);
+    env->ReleaseStringUTFChars(pluginUriObj, pluginUri);
+    return result == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2SetControl(
+    JNIEnv *env, jobject obj, jlong self, jstring symbolObj, jfloat value)
+{
+    (void)obj;
+    if (self == 0 || symbolObj == nullptr) return JNI_FALSE;
+    auto *wrapper = castWrapper(self);
+    if (wrapper == nullptr || wrapper->dsp == nullptr) return JNI_FALSE;
+    const char *symbol = env->GetStringUTFChars(symbolObj, nullptr);
+    if (symbol == nullptr) return JNI_FALSE;
+    const int result = JamesDSPLv2SetControl(cast(wrapper->dsp), symbol, value);
+    env->ReleaseStringUTFChars(symbolObj, symbol);
+    return result == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2UnloadPlugin(
+    JNIEnv *env, jobject obj, jlong self)
+{
+    (void)env; (void)obj;
+    if (self == 0) return;
+    auto *wrapper = castWrapper(self);
+    if (wrapper != nullptr && wrapper->dsp != nullptr)
+        JamesDSPLv2UnloadPlugin(cast(wrapper->dsp));
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_lv2GetActivePlugin(
+    JNIEnv *env, jobject obj, jlong self)
+{
+    (void)obj;
+    if (self == 0) return env->NewStringUTF("");
+    auto *wrapper = castWrapper(self);
+    if (wrapper == nullptr || wrapper->dsp == nullptr) return env->NewStringUTF("");
+
+    char output[256] = {0};
+    if (JamesDSPLv2GetActivePlugin(cast(wrapper->dsp), output, sizeof(output)) != 0)
+        return env->NewStringUTF("");
+    return env->NewStringUTF(output);
 }

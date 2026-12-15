@@ -133,6 +133,21 @@ class RootlessAudioProcessorService : BaseAudioProcessorService() {
         engine = JamesDspLocalEngine(this, ProcessorMessageHandler())
         engine.syncWithPreferences()
 
+        // Restore the optional LV2 plugin before the capture thread starts.
+        val lv2Prefs = getSharedPreferences("sonicmoon_lv2", MODE_PRIVATE)
+        val savedBundle = lv2Prefs.getString("bundle_path", null)
+        val savedUri = lv2Prefs.getString("plugin_uri", null)
+        if (!savedBundle.isNullOrBlank() && !savedUri.isNullOrBlank()) {
+            val restored = engine.loadLv2Plugin(savedBundle, savedUri)
+            lv2Prefs.edit().putString("load_state", if (restored) "active" else "failed").apply()
+            if (restored) {
+                lv2Prefs.all.forEach { (key, value) ->
+                    if (key.startsWith("control_") && value is Number)
+                        engine.setLv2Control(key.removePrefix("control_"), value.toFloat())
+                }
+            } else Timber.w("Could not restore LV2 plugin $savedUri from $savedBundle")
+        }
+
         // Setup general-purpose broadcast receiver
         val filter = IntentFilter()
         filter.addAction(ACTION_PREFERENCES_UPDATED)
@@ -140,6 +155,9 @@ class RootlessAudioProcessorService : BaseAudioProcessorService() {
         filter.addAction(ACTION_SERVICE_RELOAD_LIVEPROG)
         filter.addAction(ACTION_SERVICE_HARD_REBOOT_CORE)
         filter.addAction(ACTION_SERVICE_SOFT_REBOOT_CORE)
+        filter.addAction(Constants.ACTION_LV2_LOAD_PLUGIN)
+        filter.addAction(Constants.ACTION_LV2_UNLOAD_PLUGIN)
+        filter.addAction(Constants.ACTION_LV2_SET_CONTROL)
         registerLocalReceiver(broadcastReceiver, filter)
 
         // Setup shared preferences
@@ -290,6 +308,33 @@ class RootlessAudioProcessorService : BaseAudioProcessorService() {
                 ACTION_SERVICE_RELOAD_LIVEPROG -> engine.syncWithPreferences(arrayOf(Constants.PREF_LIVEPROG))
                 ACTION_SERVICE_HARD_REBOOT_CORE -> restartRecording()
                 ACTION_SERVICE_SOFT_REBOOT_CORE -> requestAudioRecordRecreation()
+                Constants.ACTION_LV2_LOAD_PLUGIN -> {
+                    val bundlePath = intent.getStringExtra(Constants.EXTRA_LV2_BUNDLE_PATH)
+                    val pluginUri = intent.getStringExtra(Constants.EXTRA_LV2_PLUGIN_URI)
+                    if (bundlePath.isNullOrBlank() || pluginUri.isNullOrBlank()) {
+                        Timber.w("LV2 load request is missing bundle path or plugin URI")
+                    } else {
+                        val loaded = engine.loadLv2Plugin(bundlePath, pluginUri)
+                        getSharedPreferences("sonicmoon_lv2", MODE_PRIVATE).edit()
+                            .putString("load_state", if (loaded) "active" else "failed").apply()
+                        if (!loaded) Timber.e("LV2 plugin load failed: $pluginUri")
+                        else Timber.i("LV2 plugin loaded: $pluginUri")
+                    }
+                }
+                Constants.ACTION_LV2_UNLOAD_PLUGIN -> {
+                    engine.unloadLv2Plugin()
+                    getSharedPreferences("sonicmoon_lv2", MODE_PRIVATE).edit()
+                        .putString("load_state", "unloaded").apply()
+                    Timber.i("LV2 plugin unloaded")
+                }
+                Constants.ACTION_LV2_SET_CONTROL -> {
+                    val symbol = intent.getStringExtra(Constants.EXTRA_LV2_CONTROL_SYMBOL)
+                    val value = intent.getFloatExtra(Constants.EXTRA_LV2_CONTROL_VALUE, Float.NaN)
+                    if (!symbol.isNullOrBlank() && value.isFinite()) {
+                        if (!engine.setLv2Control(symbol, value))
+                            Timber.w("LV2 control update rejected: $symbol")
+                    }
+                }
             }
         }
     }
