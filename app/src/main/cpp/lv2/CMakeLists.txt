@@ -70,7 +70,8 @@ find_path(SONICMOON_LV2_LILV_INCLUDE_DIR
 find_path(SONICMOON_LV2_LV2_INCLUDE_DIR
   NAMES lv2/core/lv2.h
   HINTS ${_lv2_hints}
-  PATH_SUFFIXES include include/lv2-0)
+  PATH_SUFFIXES include include/lv2-0
+  NO_CMAKE_FIND_ROOT_PATH)
 find_path(SONICMOON_LV2_ZIX_INCLUDE_DIR
   NAMES zix/zix.h
   HINTS ${_lv2_hints}
