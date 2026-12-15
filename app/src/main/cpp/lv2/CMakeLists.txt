@@ -65,7 +65,8 @@ endif()
 find_path(SONICMOON_LV2_LILV_INCLUDE_DIR
   NAMES lilv/lilv.h
   HINTS ${_lv2_hints}
-  PATH_SUFFIXES include/lilv-0 include)
+  PATH_SUFFIXES include/lilv-0 include
+  NO_CMAKE_FIND_ROOT_PATH)
 find_path(SONICMOON_LV2_LV2_INCLUDE_DIR
   NAMES lv2/core/lv2.h
   HINTS ${_lv2_hints}
@@ -73,30 +74,39 @@ find_path(SONICMOON_LV2_LV2_INCLUDE_DIR
 find_path(SONICMOON_LV2_ZIX_INCLUDE_DIR
   NAMES zix/zix.h
   HINTS ${_lv2_hints}
-  PATH_SUFFIXES include/zix-0 include)
+  PATH_SUFFIXES include/zix-0 include
+  NO_CMAKE_FIND_ROOT_PATH)
 find_path(SONICMOON_LV2_SERD_INCLUDE_DIR
   NAMES serd/serd.h
   HINTS ${_lv2_hints}
-  PATH_SUFFIXES include/serd-0 include)
+  PATH_SUFFIXES include/serd-0 include
+  NO_CMAKE_FIND_ROOT_PATH)
 find_path(SONICMOON_LV2_SORD_INCLUDE_DIR
   NAMES sord/sord.h
   HINTS ${_lv2_hints}
-  PATH_SUFFIXES include/sord-0 include)
+  PATH_SUFFIXES include/sord-0 include
+  NO_CMAKE_FIND_ROOT_PATH)
 find_path(SONICMOON_LV2_SRATOM_INCLUDE_DIR
   NAMES sratom/sratom.h
   HINTS ${_lv2_hints}
-  PATH_SUFFIXES include/sratom-0 include)
+  PATH_SUFFIXES include/sratom-0 include
+  NO_CMAKE_FIND_ROOT_PATH)
 
 find_library(SONICMOON_LV2_LILV_LIBRARY NAMES lilv-0 lilv
-  HINTS ${_lv2_hints} PATH_SUFFIXES lib)
+  HINTS ${_lv2_hints} PATH_SUFFIXES lib
+  NO_CMAKE_FIND_ROOT_PATH)
 find_library(SONICMOON_LV2_ZIX_LIBRARY NAMES zix-0 zix
-  HINTS ${_lv2_hints} PATH_SUFFIXES lib)
+  HINTS ${_lv2_hints} PATH_SUFFIXES lib
+  NO_CMAKE_FIND_ROOT_PATH)
 find_library(SONICMOON_LV2_SERD_LIBRARY NAMES serd-0 serd
-  HINTS ${_lv2_hints} PATH_SUFFIXES lib)
+  HINTS ${_lv2_hints} PATH_SUFFIXES lib
+  NO_CMAKE_FIND_ROOT_PATH)
 find_library(SONICMOON_LV2_SORD_LIBRARY NAMES sord-0 sord
-  HINTS ${_lv2_hints} PATH_SUFFIXES lib)
+  HINTS ${_lv2_hints} PATH_SUFFIXES lib
+  NO_CMAKE_FIND_ROOT_PATH)
 find_library(SONICMOON_LV2_SRATOM_LIBRARY NAMES sratom-0 sratom
-  HINTS ${_lv2_hints} PATH_SUFFIXES lib)
+  HINTS ${_lv2_hints} PATH_SUFFIXES lib
+  NO_CMAKE_FIND_ROOT_PATH)
 
 set(_lv2_required_var "")
 foreach(_var
