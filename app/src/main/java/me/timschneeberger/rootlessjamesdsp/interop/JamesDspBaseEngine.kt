@@ -206,6 +206,11 @@ abstract class JamesDspBaseEngine(val context: Context, val callbacks: JamesDspW
     ): Boolean
     protected abstract fun setLiveprogInternal(enable: Boolean, name: String, script: String): Boolean
 
+    /* Fast path for a slider change: the engine applies the value at the next
+     * audio block and reruns @slider. @init does not run and the script is not
+     * compiled again. Returns false when the script declares no such slider. */
+    abstract fun setLiveprogSlider(index: Int, value: Float): Boolean
+
     // Feature support
     abstract fun supportsEelVmAccess(): Boolean
 

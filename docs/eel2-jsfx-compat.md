@@ -2,7 +2,8 @@
 
 Sonicmoon uses the EEL2 interpreter that already ships with libjamesdsp
 (`app/src/main/cpp/libjamesdsp/jni/jamesdsp/jdsp/Effects/eel2/`). This document
-lists what works today, what was added, and what is still missing.
+lists what works today, what was added, and what is still missing. To write and
+build your own script, read [eel2-manual.md](eel2-manual.md).
 
 ## Sections
 
@@ -24,8 +25,8 @@ Old scripts with only `@init` and `@sample` behave exactly as before.
 | `srate` | works, updated on sample-rate change |
 | `samplesblock` | works, set before `@block` |
 | `spl0`, `spl1` | works |
-| `slider1` ... `slider8` | works |
-| `reg00` ... `reg99` | not registered |
+| `slider1` ... `slider8` | works, see below |
+| `reg00` ... `reg99` | works, start at 0 on every compile |
 
 ## Slider declarations
 
@@ -36,8 +37,29 @@ slider1:0.5<0,1>Mix
 slider2:-6<-24,12>Gain (dB)
 ```
 
-The default value is applied at load. The range and label are read but not
-used yet.
+The `<min,max>` range, an optional step `<min,max,step>` and the label after
+`>` are read too. The app shows one slider per declaration in **LiveProg** →
+**Parameters**: the label is the title, the range is the slider range.
+
+A change does two things, and neither of them compiles the script:
+
+1. The new value is written into the script text, so it survives a restart.
+2. The value goes to the engine on its own path. The audio thread applies it
+   at the next block and runs `@slider`. `@init` does not run and the bytecode
+   is not built again, so the audio does not cut.
+
+Rules:
+
+- Only `slider1` to `slider8` are read. A `slider9` line is dropped, so the
+  script sees 0 for it, and the app shows no control for it.
+- A value stays when the script compiles again, if the declared default did
+  not change. A real reload does not reset it to zero.
+- The host clamps every value to the declared range.
+- The UI thread only stores the value and a counter. No EEL code runs there.
+- `ACTION_SERVICE_RELOAD_LIVEPROG` is not used for a slider move. It stays for
+  a code change, a script reload and a sample-rate change.
+- The C API is `LiveProgSetSlider`, `LiveProgGetSlider` and
+  `LiveProgGetSliderInfo`.
 
 ## Memory and FFT
 
@@ -72,7 +94,5 @@ Notes:
 ## Not implemented
 
 - `@serialize` state saving and presets.
-- Slider UI in the app.
-- `reg00`-`reg99` shared registers.
-- `gfx_*` drawing functions.
+- `@gfx` and `gfx_*` drawing functions.
 - `midi_*` functions.

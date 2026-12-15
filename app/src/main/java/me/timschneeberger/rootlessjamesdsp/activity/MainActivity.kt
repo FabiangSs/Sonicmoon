@@ -166,9 +166,10 @@ class MainActivity : BaseActivity() {
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
 
-        actionBar?.setDisplayHomeAsUpEnabled(true)
-        actionBar?.setHomeButtonEnabled(true)
-        actionBar?.setDisplayShowTitleEnabled(true)
+        // Root screen: the brand header lives in the DSP content area
+        actionBar?.setDisplayHomeAsUpEnabled(false)
+        actionBar?.setHomeButtonEnabled(false)
+        actionBar?.setDisplayShowTitleEnabled(false)
         binding.appBarLayout.statusBarForeground = MaterialShapeDrawable.createWithElevationOverlay(this)
 
         if(firstBoot) {

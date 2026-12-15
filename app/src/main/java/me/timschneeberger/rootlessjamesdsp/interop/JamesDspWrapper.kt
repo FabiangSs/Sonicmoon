@@ -33,6 +33,9 @@ object JamesDspWrapper {
     external fun setDither(self: JamesDspHandle, mode: Int): Boolean
     external fun setConvolver(self: JamesDspHandle, enable: Boolean, impulseResponse: FloatArray, irChannels: Int, irFrames: Int): Boolean
     external fun setLiveprog(self: JamesDspHandle, enable: Boolean, id: String, liveprogContent: String): Boolean
+    /* Queues sliderN without recompiling the script. The new value is applied
+     * on the audio thread at the next block, which reruns @slider. */
+    external fun setLiveprogSlider(self: JamesDspHandle, index: Int, value: Float): Boolean
 
     // LV2 host (discovery runs on a control/IO thread; activation is routed to the DSP engine)
     external fun lv2ListBundle(bundlePath: String): String

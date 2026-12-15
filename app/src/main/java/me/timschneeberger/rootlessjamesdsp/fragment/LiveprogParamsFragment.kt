@@ -13,9 +13,12 @@ import me.timschneeberger.rootlessjamesdsp.R
 import me.timschneeberger.rootlessjamesdsp.activity.LiveprogParamsActivity
 import me.timschneeberger.rootlessjamesdsp.adapter.RoundedRipplePreferenceGroupAdapter
 import me.timschneeberger.rootlessjamesdsp.interop.PreferenceCache
+import me.timschneeberger.rootlessjamesdsp.liveprog.EelDiagnosticsDialog
 import me.timschneeberger.rootlessjamesdsp.liveprog.EelListProperty
 import me.timschneeberger.rootlessjamesdsp.liveprog.EelNumberRangeProperty
 import me.timschneeberger.rootlessjamesdsp.liveprog.EelParser
+import me.timschneeberger.rootlessjamesdsp.liveprog.EelScriptAnalyzer
+import me.timschneeberger.rootlessjamesdsp.liveprog.EelSliderProperty
 import me.timschneeberger.rootlessjamesdsp.preference.DropDownPreference
 import me.timschneeberger.rootlessjamesdsp.preference.MaterialSeekbarPreference
 import me.timschneeberger.rootlessjamesdsp.utils.Constants
@@ -49,6 +52,11 @@ class LiveprogParamsFragment : PreferenceFragmentCompat(), NonPersistentDatastor
         preferenceScreen = createPreferences()
 
         isCreated = true
+
+        /* Show why a script cannot run, before the user changes any slider. */
+        val report = EelScriptAnalyzer.analyze(eelParser.contents ?: "")
+        if (report.status == EelScriptAnalyzer.Status.BLOCKED)
+            EelDiagnosticsDialog.show(requireContext(), report)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -76,12 +84,26 @@ class LiveprogParamsFragment : PreferenceFragmentCompat(), NonPersistentDatastor
 
         (baseProp as? EelNumberRangeProperty<Float>)?.apply {
             this.value = value
+            /* Write the value into the script text so it survives a restart,
+             * but do not reload: the engine gets the value on its own path. */
             eelParser.manipulateProperty(this)
         }
 
         updateResetMenuItem()
 
-        requireContext().sendLocalBroadcast(Intent(Constants.ACTION_SERVICE_RELOAD_LIVEPROG))
+        /* A declared slider uses the fast path: the engine applies the value at
+         * the next audio block and reruns @slider. No compile, no @init, no
+         * audio gap. Anything else still needs a full reload of the script. */
+        val slider = baseProp as? EelSliderProperty
+        if(slider != null) {
+            requireContext().sendLocalBroadcast(Intent(Constants.ACTION_SERVICE_LIVEPROG_SLIDER).apply {
+                putExtra(Constants.EXTRA_LIVEPROG_SLIDER_INDEX, slider.index)
+                putExtra(Constants.EXTRA_LIVEPROG_SLIDER_VALUE, slider.value)
+            })
+        }
+        else {
+            requireContext().sendLocalBroadcast(Intent(Constants.ACTION_SERVICE_RELOAD_LIVEPROG))
+        }
     }
 
     private fun createPreferences(): PreferenceScreen {

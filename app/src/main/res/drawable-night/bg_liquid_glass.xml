@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Soft aurora background used by the whole app (dark mode). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:centerColor="#FF0B1420"
+                android:endColor="#FF140F24"
+                android:startColor="#FF070B12"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- Indigo highlight, top end corner -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.88"
+                android:centerY="0.02"
+                android:endColor="#00000000"
+                android:gradientRadius="520dp"
+                android:startColor="#661E5FFF"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <!-- Teal glow, bottom start corner -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.08"
+                android:centerY="0.92"
+                android:endColor="#00000000"
+                android:gradientRadius="480dp"
+                android:startColor="#4D00D8C0"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <!-- Violet glow, lower middle -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.62"
+                android:centerY="0.78"
+                android:endColor="#00000000"
+                android:gradientRadius="420dp"
+                android:startColor="#4D7A3BFF"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

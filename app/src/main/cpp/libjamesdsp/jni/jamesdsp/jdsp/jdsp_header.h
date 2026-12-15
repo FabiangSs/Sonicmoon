@@ -445,6 +445,8 @@ typedef struct
 	float mix, minusMix, gain;
 } stereoEnhancement;
 #define LIVEPROG_SLIDERS 8
+#define LIVEPROG_SLIDER_LABEL 32
+#define LIVEPROG_REGS 100
 typedef struct
 {
 	NSEEL_VMCTX vm;
@@ -454,8 +456,17 @@ typedef struct
 	float *slider[LIVEPROG_SLIDERS];
 	float sliderDefault[LIVEPROG_SLIDERS];
 	float sliderPending[LIVEPROG_SLIDERS];
+	float sliderMin[LIVEPROG_SLIDERS];
+	float sliderMax[LIVEPROG_SLIDERS];
+	char sliderLabel[LIVEPROG_SLIDERS][LIVEPROG_SLIDER_LABEL];
+	int sliderHasRange[LIVEPROG_SLIDERS];
+	int sliderDeclared[LIVEPROG_SLIDERS];
 	int sliderIndex[LIVEPROG_SLIDERS];
-	int sliderDirty;
+	/* Counters, not flags: the UI thread bumps sliderVersion on every change
+	 * and the audio thread records what it has applied. A change that lands
+	 * while the audio thread is applying is therefore never lost. */
+	int sliderVersion;
+	int sliderAppliedVersion;
 	int compileSucessfully;
     int active;
 } LiveProg;
@@ -736,6 +747,7 @@ extern void LiveProgProcess(JamesDSPLib *jdsp, size_t n);
 extern void LiveProgNotifySampleRate(JamesDSPLib *jdsp);
 extern int LiveProgSetSlider(JamesDSPLib *jdsp, int index, float value);
 extern float LiveProgGetSlider(JamesDSPLib *jdsp, int index);
+extern int LiveProgGetSliderInfo(JamesDSPLib *jdsp, int index, float *min, float *max, const char **label);
 // DDC
 extern void DDCConstructor(JamesDSPLib *jdsp);
 extern void DDCDestructor(JamesDSPLib *jdsp);

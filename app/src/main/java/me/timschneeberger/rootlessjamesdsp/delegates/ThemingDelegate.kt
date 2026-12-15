@@ -25,6 +25,9 @@ interface ThemingDelegate {
                 else -> R.style.Theme_RootlessJamesDSP
             }
 
+            // Glass surfaces go after the palette and before pure black
+            resIds += R.style.ThemeOverlay_RootlessJamesDSP_Glass
+
             if (isAmoled) {
                 resIds += R.style.ThemeOverlay_RootlessJamesDSP_Amoled
             }
