@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fresh blue to mint background used by every screen (light mode).
+     Flat drawable, no runtime blur, so scrolling stays cheap. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#FFF7FAFC"
+                android:endColor="#FFEFFBF7"
+                android:startColor="#FFF0F8FF"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.92"
+                android:centerY="0.0"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="560dp"
+                android:startColor="#5CC8E7FF"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.06"
+                android:centerY="0.96"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="520dp"
+                android:startColor="#4D9CF0DE"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

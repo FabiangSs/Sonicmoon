@@ -358,6 +358,15 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setPostGain(JNI
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setDither(JNIEnv *env, jobject obj, jlong self, jint mode)
+{
+    DECLARE_DSP_B
+    /* 0 = off, 1 = TPDF, 2 = TPDF + noise shaping */
+    JamesDSPSetDither(dsp, (int)mode);
+    return true;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
 Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setMultiEqualizer(JNIEnv *env, jobject obj, jlong self,
                                                                                    jboolean enable, jint filterType, jint interpolationMode,
                                                                                    jdoubleArray bands)
@@ -661,6 +670,19 @@ Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setLiveprog(JNI
     return true;
 }
 
+
+/* Queues a new value for sliderN and returns at once. The value is applied on
+ * the audio thread at the next block, which reruns @slider. No EEL code is
+ * compiled or executed on the caller thread. */
+extern "C" JNIEXPORT jboolean JNICALL
+Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_setLiveprogSlider(JNIEnv *env, jobject obj, jlong self,
+                                                                                  jint index, jfloat value)
+{
+    DECLARE_DSP_B
+    if (index < 1 || index > LIVEPROG_SLIDERS)
+        return false;
+    return LiveProgSetSlider(dsp, (int)index, (float)value) != 0;
+}
 
 extern "C" JNIEXPORT jobject JNICALL
 Java_me_timschneeberger_rootlessjamesdsp_interop_JamesDspWrapper_enumerateEelVariables(JNIEnv *env, jobject obj, jlong self)

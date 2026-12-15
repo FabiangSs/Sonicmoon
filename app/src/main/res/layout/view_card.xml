@@ -11,6 +11,7 @@
         android:layout_margin="16dp"
         android:orientation="vertical">
 
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -24,8 +25,7 @@
                 android:layout_height="24dp"
                 android:layout_marginEnd="14dp"
                 app:srcCompat="@drawable/ic_numeric_1_circle_outline"
-                android:alpha="0.8"
-                app:tint="?attr/colorOnSurface"
+                app:tint="?attr/colorPrimary"
                 tools:ignore="ContentDescription" />
 
             <LinearLayout
@@ -43,14 +43,16 @@
                         tools:text="Title text"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp"
-                        android:textAppearance="?attr/textAppearanceTitleMedium" />
+                        android:layout_marginBottom="4dp"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
                     <TextView
                         android:id="@+id/text"
                         tools:text="Body text"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textAppearance="?attr/textAppearanceBody1" />
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                 </LinearLayout>
                 <LinearLayout

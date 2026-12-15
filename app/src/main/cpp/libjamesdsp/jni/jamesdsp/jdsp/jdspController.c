@@ -55,6 +55,110 @@ int32_t clamp24_from_float(float f)
 	 */
 	return f > 0 ? f + 0.5f : f - 0.5f;
 }
+/* -------------------------------------------------------------------------
+ * Output dither and noise shaping
+ *
+ * Runs in the last step, when float samples go to an integer format.
+ *
+ * Dither: triangular PDF (the difference of two uniform values), one LSB
+ * wide. It removes the correlation between signal and quantization error, so
+ * quiet passages and fades stop sounding "grainy".
+ *
+ * Shaping: 2nd order error feedback. The quantization error of the last two
+ * samples is fed back before rounding, which moves the noise to high
+ * frequencies where the ear is less sensitive. It is stable because the error
+ * of a nearest rounding is always within half an LSB; the clamp keeps the
+ * state safe if a bad sample arrives.
+ *
+ * The state is fixed size and lives in JamesDSPLib. Each channel has its own
+ * random generator, so the two channels are not correlated.
+ * ------------------------------------------------------------------------- */
+static inline float jdsp_dither_uniform(JDSPDitherChannel *st)
+{
+	/* xorshift32: fast, no table, no allocation */
+	uint32_t x = st->rnd;
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	st->rnd = x;
+	/* 24-bit uniform value in [0, 1). One LSB of a 24-bit grid is far below
+	 * the dither level, so this resolution is enough. */
+	return (float)(x >> 8) * (1.0f / 16777216.0f);
+}
+void JDSPDitherInit(JamesDSPLib *jdsp)
+{
+	JDSPDither *d = &jdsp->dither;
+	uint32_t seed = (uint32_t)(jdsp->rndstate[0] ^ (uint64_t)time(0));
+	for (int c = 0; c < 2; c++)
+	{
+		d->ch[c].rnd = seed + (uint32_t)(c * 0x9E3779B9u);
+		if (d->ch[c].rnd == 0)
+			d->ch[c].rnd = 0x1u + (uint32_t)c;
+		d->ch[c].err[0] = 0.0f;
+		d->ch[c].err[1] = 0.0f;
+		d->ch[c].grid = 0.0f;
+	}
+	__atomic_store_n(&d->mode, JDSP_DITHER_MODE_SHAPED, __ATOMIC_RELEASE);
+}
+void JamesDSPSetDither(JamesDSPLib *jdsp, int mode)
+{
+	if (mode < JDSP_DITHER_MODE_OFF)
+		mode = JDSP_DITHER_MODE_OFF;
+	if (mode > JDSP_DITHER_MODE_SHAPED)
+		mode = JDSP_DITHER_MODE_SHAPED;
+	__atomic_store_n(&jdsp->dither.mode, mode, __ATOMIC_RELEASE);
+}
+/* Quantize one normalized sample to an integer grid.
+ *   x     sample value, nominal range -1..1
+ *   ch    channel index, used to pick the dither state
+ *   grid  1 LSB in normalized units (32768 for 16 bit, 8388608 for 24 bit)
+ *   lo/hi integer clamp range
+ * Returns the integer code. No allocation, no division, no lock. */
+static inline int32_t jdsp_dither_quantize(JamesDSPLib *jdsp, float x, int ch, float grid, int32_t lo, int32_t hi)
+{
+	JDSPDither *d = &jdsp->dither;
+	JDSPDitherChannel *st = &d->ch[ch & 1];
+	int mode = __atomic_load_n(&d->mode, __ATOMIC_RELAXED);
+	float v, q, shaped;
+	if (!isfinite(x))
+		x = 0.0f;
+	if (mode <= JDSP_DITHER_MODE_OFF)
+	{
+		v = x * grid;
+		v = (v > 0.0f) ? v + 0.5f : v - 0.5f;
+	}
+	else
+	{
+		/* A new bit depth means the stored errors belong to another grid. */
+		if (st->grid != grid)
+		{
+			st->err[0] = 0.0f;
+			st->err[1] = 0.0f;
+			st->grid = grid;
+		}
+		/* TPDF: sum of two independent uniform values, peak to peak 2 LSB. */
+		shaped = x * grid + (jdsp_dither_uniform(st) - jdsp_dither_uniform(st));
+		if (mode >= JDSP_DITHER_MODE_SHAPED && grid <= JDSP_DITHER_SHAPING_MAX_GRID)
+			shaped -= JDSP_DITHER_C1 * st->err[0] + JDSP_DITHER_C2 * st->err[1];
+		v = shaped;
+	}
+	q = floorf(v + 0.5f);
+	if (q <= (float)lo)
+		q = (float)lo;
+	else if (q >= (float)hi)
+		q = (float)hi;
+	if (mode >= JDSP_DITHER_MODE_SHAPED && grid <= JDSP_DITHER_SHAPING_MAX_GRID)
+	{
+		float e = q - shaped;
+		if (e > 2.0f)
+			e = 2.0f;
+		else if (e < -2.0f)
+			e = -2.0f;
+		st->err[1] = st->err[0];
+		st->err[0] = e;
+	}
+	return (int32_t)q;
+}
 double crossPlatformCurTime(void)
 {
 #ifdef WIN32
@@ -430,26 +534,8 @@ void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 	// Reverb
 	if (jdsp->reverbEnabled)
 		ReverbProcess(jdsp, n);
-	// Output
-	for (size_t i = 0; i < n; i++)
-	{
-		float xL = jdsp->tmpBuffer[0][i] * jdsp->postGain;
-		float xR = jdsp->tmpBuffer[1][i] * jdsp->postGain;
-		float rect1 = fabsf(xL);
-		float rect2 = fabsf(xR);
-		float maxLR = max(rect1, rect2);
-		if (maxLR < jdsp->limiter.threshold)
-			maxLR = jdsp->limiter.threshold;
-		if (maxLR > jdsp->limiter.envOverThreshold)
-			jdsp->limiter.envOverThreshold = maxLR;
-		else
-			jdsp->limiter.envOverThreshold = maxLR + jdsp->limiter.relCoef * (jdsp->limiter.envOverThreshold - maxLR);
-		float gR = jdsp->limiter.threshold / jdsp->limiter.envOverThreshold;
-		rect1 = xL * gR;
-		rect2 = xR * gR;
-		jdsp->tmpBuffer[0][i] = rect1;
-		jdsp->tmpBuffer[1][i] = rect2;
-	}
+	// Output: post-gain and lookahead true-peak limiter
+	JLimiterProcess(jdsp, n);
 }
 void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 {
@@ -494,26 +580,8 @@ void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 	// Reverb
 	if (jdsp->reverbEnabled)
 		ReverbProcess(jdsp, n);
-	// Output
-	for (size_t i = 0; i < n; i++)
-	{
-		float xL = jdsp->tmpBuffer[0][i] * jdsp->postGain;
-		float xR = jdsp->tmpBuffer[1][i] * jdsp->postGain;
-		float rect1 = fabsf(xL);
-		float rect2 = fabsf(xR);
-		float maxLR = max(rect1, rect2);
-		if (maxLR < jdsp->limiter.threshold)
-			maxLR = jdsp->limiter.threshold;
-		if (maxLR > jdsp->limiter.envOverThreshold)
-			jdsp->limiter.envOverThreshold = maxLR;
-		else
-			jdsp->limiter.envOverThreshold = maxLR + jdsp->limiter.relCoef * (jdsp->limiter.envOverThreshold - maxLR);
-		float gR = jdsp->limiter.threshold / jdsp->limiter.envOverThreshold;
-		rect1 = xL * gR;
-		rect2 = xR * gR;
-		jdsp->tmpBuffer[0][i] = rect1;
-		jdsp->tmpBuffer[1][i] = rect2;
-	}
+	// Output: post-gain and lookahead true-peak limiter
+	JLimiterProcess(jdsp, n);
 	if (benchmarkCompletionFlag == 1)
 	{
 #ifdef DEBUG
@@ -658,14 +726,6 @@ void pint16(JamesDSPLib *jdsp, int16_t *x1, int16_t *x2, int16_t *y1, int16_t *y
 {
 	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = (float)(1UL << 15UL);
-	static const float offset = (float)(3 << (22 - 15));
-	/* zero = (0x10f << 22) =  0x43c00000 (not directly used) */
-	static const int32_t limneg = (0x10f << 22) /*zero*/ - 32768; /* 0x43bf8000 */
-	static const int32_t limpos = (0x10f << 22) /*zero*/ + 32767; /* 0x43c07fff */
-	union {
-		float f;
-		int32_t i;
-	} u;
 	for (size_t i = 0; i < n; i++)
 	{
 		jdsp->tmpBuffer[0][i] = x1[i] / scale;
@@ -681,31 +741,14 @@ void pint16(JamesDSPLib *jdsp, int16_t *x1, int16_t *x2, int16_t *y1, int16_t *y
 		jdsp->processInternal(jdsp, n);
 	for (size_t i = 0; i < n; i++)
 	{
-		u.f = jdsp->tmpBuffer[0][i] + offset;
-		if (u.i < limneg)
-			u.i = -32768;
-		else if (u.i > limpos)
-			u.i = 32767;
-		y1[i] = u.i;
-		u.f = jdsp->tmpBuffer[1][i] + offset;
-		if (u.i < limneg)
-			u.i = -32768;
-		else if (u.i > limpos)
-			u.i = 32767;
-		y2[i] = u.i;
+		y1[i] = (int16_t)jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[0][i], 0, scale, -32768, 32767);
+		y2[i] = (int16_t)jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[1][i], 1, scale, -32768, 32767);
 	}
 }
 void pint16Multiplexed(JamesDSPLib *jdsp, int16_t *x, int16_t *y, size_t n)
 {
 	JamesDSPPrepareBlock(jdsp, n);
-	static const float offset = (float)(3 << (22 - 15));
-	/* zero = (0x10f << 22) =  0x43c00000 (not directly used) */
-	static const int32_t limneg = (0x10f << 22) /*zero*/ - 32768; /* 0x43bf8000 */
-	static const int32_t limpos = (0x10f << 22) /*zero*/ + 32767; /* 0x43c07fff */
-	union {
-		float f;
-		int32_t i;
-	} u;
+	static const float scale = (float)(1UL << 15UL);
 	for (size_t i = 0; i < n; i++)
 	{
 		jdsp->tmpBuffer[0][i] = x[i << 1] * 0.000030517578125f;
@@ -721,18 +764,8 @@ void pint16Multiplexed(JamesDSPLib *jdsp, int16_t *x, int16_t *y, size_t n)
 		jdsp->processInternal(jdsp, n);
 	for (size_t i = 0; i < n; i++)
 	{
-		u.f = jdsp->tmpBuffer[0][i] + offset;
-		if (u.i < limneg)
-			u.i = -32768;
-		else if (u.i > limpos)
-			u.i = 32767;
-		y[i << 1] = (int16_t)u.i;
-		u.f = jdsp->tmpBuffer[1][i] + offset;
-		if (u.i < limneg)
-			u.i = -32768;
-		else if (u.i > limpos)
-			u.i = 32767;
-		y[(i << 1) + 1] = (int16_t)u.i;
+		y[i << 1] = (int16_t)jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[0][i], 0, scale, -32768, 32767);
+		y[(i << 1) + 1] = (int16_t)jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[1][i], 1, scale, -32768, 32767);
 	}
 }
 void pint32(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t *y2, size_t n)
@@ -819,8 +852,6 @@ void pint8_24(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t 
 {
 	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = (float)(1 << 23);
-	float limpos = 0x7fffff / scale;
-	float limneg = -0x800000 / scale;
 	for (size_t i = 0; i < n; i++)
 	{
 		jdsp->tmpBuffer[0][i] = (float)((double)x1[i] / scale);
@@ -834,21 +865,16 @@ void pint8_24(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t 
 	}
 	else
 		jdsp->processInternal(jdsp, n);
-	float f;
 	for (size_t i = 0; i < n; i++)
 	{
-		f = jdsp->tmpBuffer[0][i] * scale;
-		y1[i] = (int32_t)(f > 0 ? f + 0.5f : f - 0.5f);
-		f = jdsp->tmpBuffer[1][i] * scale;
-		y2[i] = (int32_t)(f > 0 ? f + 0.5f : f - 0.5f);
+		y1[i] = jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[0][i], 0, scale, -(1 << 23), (1 << 23) - 1);
+		y2[i] = jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[1][i], 1, scale, -(1 << 23), (1 << 23) - 1);
 	}
 }
 void pint8_24Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 {
 	JamesDSPPrepareBlock(jdsp, n);
 	static const float scale = (float)(1 << 23);
-	float limpos = 0x7fffff / scale;
-	float limneg = -0x800000 / scale;
 	for (size_t i = 0; i < n; i++)
 	{
 		jdsp->tmpBuffer[0][i] = (float)((double)x[i << 1] / scale);
@@ -862,13 +888,10 @@ void pint8_24Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 	}
 	else
 		jdsp->processInternal(jdsp, n);
-	float f;
 	for (size_t i = 0; i < n; i++)
 	{
-		f = jdsp->tmpBuffer[0][i] * scale;
-		y[i << 1] = (int32_t)(f > 0 ? f + 0.5f : f - 0.5f);
-		f = jdsp->tmpBuffer[1][i] * scale;
-		y[(i << 1) + 1] = (int32_t)(f > 0 ? f + 0.5f : f - 0.5f);
+		y[i << 1] = jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[0][i], 0, scale, -(1 << 23), (1 << 23) - 1);
+		y[(i << 1) + 1] = jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[1][i], 1, scale, -(1 << 23), (1 << 23) - 1);
 	}
 }
 void pintp24(JamesDSPLib *jdsp, uint8_t *x1, uint8_t *x2, uint8_t *y1, uint8_t *y2, size_t n)
@@ -890,8 +913,8 @@ void pintp24(JamesDSPLib *jdsp, uint8_t *x1, uint8_t *x2, uint8_t *y1, uint8_t *
 		jdsp->processInternal(jdsp, n);
 	for (size_t i = 0; i < n; i++)
 	{
-		jdsp->p24_from_i32(clamp24_from_float(jdsp->tmpBuffer[0][i]), y1 + i * 3);
-		jdsp->p24_from_i32(clamp24_from_float(jdsp->tmpBuffer[1][i]), y2 + i * 3);
+		jdsp->p24_from_i32(jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[0][i], 0, 8388608.0f, -(1 << 23), (1 << 23) - 1), y1 + i * 3);
+		jdsp->p24_from_i32(jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[1][i], 1, 8388608.0f, -(1 << 23), (1 << 23) - 1), y2 + i * 3);
 	}
 }
 void pintp24Multiplexed(JamesDSPLib *jdsp, uint8_t *x, uint8_t *y, size_t n)
@@ -913,8 +936,8 @@ void pintp24Multiplexed(JamesDSPLib *jdsp, uint8_t *x, uint8_t *y, size_t n)
 		jdsp->processInternal(jdsp, n);
 	for (size_t i = 0; i < n; i++)
 	{
-		jdsp->p24_from_i32(clamp24_from_float(jdsp->tmpBuffer[0][i]), y + (i << 1) * 3);
-		jdsp->p24_from_i32(clamp24_from_float(jdsp->tmpBuffer[1][i]), y + ((i << 1) + 1) * 3);
+		jdsp->p24_from_i32(jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[0][i], 0, 8388608.0f, -(1 << 23), (1 << 23) - 1), y + (i << 1) * 3);
+		jdsp->p24_from_i32(jdsp_dither_quantize(jdsp, jdsp->tmpBuffer[1][i], 1, 8388608.0f, -(1 << 23), (1 << 23) - 1), y + ((i << 1) + 1) * 3);
 	}
 }
 void pfloat32(JamesDSPLib *jdsp, float *x1, float *x2, float *y1, float *y2, size_t n)
@@ -1143,6 +1166,7 @@ void JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 	JLimiterInit(jdsp);
 	JLimiterSetCoefficients(jdsp, -(double)(FLT_EPSILON * 10.0f), 100.0);
 	jdsp->postGain = 1.0f;
+	JDSPDitherInit(jdsp);
 	// Init effect
 	LiveProgConstructor(jdsp);
 	CompressorConstructor(jdsp);
@@ -1274,6 +1298,8 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 		CompressorEnable(jdsp, jdsp->compEnabled);
 		StereoEnhancementRefresh(jdsp);
 	}
+	/* Keep srate in the EEL VM in sync and let the script recalculate. */
+	LiveProgNotifySampleRate(jdsp);
 	jdsp_unlock(jdsp);
 }
 void JamesDSPFree(JamesDSPLib *jdsp)

@@ -35,12 +35,60 @@ extern void fhtsinHalfTblFloat(float *dst, unsigned int n);
 extern void LLdiscreteHartleyFloat(float *A, const int nPoints, const float *sinTab);
 extern double randXorshift(uint64_t s[2]);
 // Misc end
+/* Output limiter: 3 ms lookahead, 4x true-peak detection and smooth release.
+ * The delay line is fixed size, so the audio thread never allocates. */
+#define JDSP_LIMITER_LOOKAHEAD_MS (3.0)
+#define JDSP_LIMITER_MAX_LOOKAHEAD (4096)
+#define JDSP_LIMITER_TP_HISTORY (4)
+
 typedef struct
 {
-	float threshold;
-	float relCoef;
-	float envOverThreshold;
+	float threshold;      /* linear ceiling */
+	float relCoef;        /* release one-pole coefficient */
+	float attackCoef;     /* gain smoothing coefficient (lookahead / 6) */
+	float gain;           /* smoothed gain applied to the delayed signal */
+	float delayL[JDSP_LIMITER_MAX_LOOKAHEAD];
+	float delayR[JDSP_LIMITER_MAX_LOOKAHEAD];
+	unsigned int delayPos;
+	unsigned int lookahead; /* delay length in samples */
+	float tpL[JDSP_LIMITER_TP_HISTORY]; /* 4x true-peak history */
+	float tpR[JDSP_LIMITER_TP_HISTORY];
+	unsigned int tpPos;
+	/* Monotonic deque: maximum true peak of the lookahead window */
+	float winPeak[JDSP_LIMITER_MAX_LOOKAHEAD + 1];
+	uint64_t winIndex[JDSP_LIMITER_MAX_LOOKAHEAD + 1];
+	unsigned int winHead, winTail;
+	uint64_t sampleCount;
 } JLimiter;
+/* Output dither and noise shaping, applied only when float samples are
+ * converted to an integer output format.
+ *   mode 0: no dither.
+ *   mode 1: TPDF dither, one LSB wide.
+ *   mode 2: TPDF dither plus 2nd order error-feedback noise shaping, so the
+ *           quantization noise moves to high frequencies.
+ * The state has a fixed size, so the audio path never allocates. */
+#define JDSP_DITHER_MODE_OFF (0)
+#define JDSP_DITHER_MODE_TPDF (1)
+#define JDSP_DITHER_MODE_SHAPED (2)
+#define JDSP_DITHER_ORDER (2)
+/* Noise transfer function: 1 - 2 z^-1 + z^-2 (double zero at DC). */
+#define JDSP_DITHER_C1 (2.0f)
+#define JDSP_DITHER_C2 (-1.0f)
+/* Shaping is only useful at 20 bit and below. Above that it adds nothing. */
+#define JDSP_DITHER_SHAPING_MAX_GRID (1048576.0f)
+
+typedef struct
+{
+	uint32_t rnd;                  /* xorshift32 state, one per channel */
+	float err[JDSP_DITHER_ORDER];  /* past quantization errors, in LSB */
+	float grid;                    /* integer grid the errors refer to */
+} JDSPDitherChannel;
+
+typedef struct
+{
+	int mode;                      /* JDSP_DITHER_MODE_*, read atomically */
+	JDSPDitherChannel ch[2];
+} JDSPDither;
 #define FFTSIZE_DRS (8192)
 #define ANALYSIS_OVERLAP_DRS_MAX (8)
 #define HALFWNDLEN_DRS ((FFTSIZE_DRS >> 1) + 1)
@@ -396,11 +444,29 @@ typedef struct
 	float diffStates[5];
 	float mix, minusMix, gain;
 } stereoEnhancement;
+#define LIVEPROG_SLIDERS 8
+#define LIVEPROG_SLIDER_LABEL 32
+#define LIVEPROG_REGS 100
 typedef struct
 {
 	NSEEL_VMCTX vm;
 	NSEEL_CODEHANDLE codehandleInit, codehandleProcess;
-	float *vmFs, *input1, *input2;
+	NSEEL_CODEHANDLE codehandleSlider, codehandleBlock;
+	float *vmFs, *input1, *input2, *samplesBlock;
+	float *slider[LIVEPROG_SLIDERS];
+	float sliderDefault[LIVEPROG_SLIDERS];
+	float sliderPending[LIVEPROG_SLIDERS];
+	float sliderMin[LIVEPROG_SLIDERS];
+	float sliderMax[LIVEPROG_SLIDERS];
+	char sliderLabel[LIVEPROG_SLIDERS][LIVEPROG_SLIDER_LABEL];
+	int sliderHasRange[LIVEPROG_SLIDERS];
+	int sliderDeclared[LIVEPROG_SLIDERS];
+	int sliderIndex[LIVEPROG_SLIDERS];
+	/* Counters, not flags: the UI thread bumps sliderVersion on every change
+	 * and the audio thread records what it has applied. A change that lands
+	 * while the audio thread is applying is therefore never lost. */
+	int sliderVersion;
+	int sliderAppliedVersion;
 	int compileSucessfully;
     int active;
 } LiveProg;
@@ -559,6 +625,8 @@ typedef struct dspsys
 	// Output limiter
 	float postGain;
 	JLimiter limiter;
+	// Output dither and noise shaping
+	JDSPDither dither;
 	size_t blockSize, blockSizeMax, pw2BlockMemSize;
 	float *tmpBuffer[6];
 	// Lock-free audio path state (accessed only with __atomic builtins)
@@ -618,6 +686,10 @@ extern void Convolver1DSwapRuntime(JamesDSPLib *jdsp, JDSPConvRuntime *newRuntim
 // Limiter
 extern void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease);
 extern void JLimiterInit(JamesDSPLib *jdsp);
+extern void JLimiterProcess(JamesDSPLib *jdsp, size_t n);
+// Output dither and noise shaping
+extern void JDSPDitherInit(JamesDSPLib *jdsp);
+extern void JamesDSPSetDither(JamesDSPLib *jdsp, int mode);
 // Compressor
 extern void CompressorConstructor(JamesDSPLib *jdsp);
 extern void CompressorDestructor(JamesDSPLib *jdsp);
@@ -658,6 +730,10 @@ extern int LiveProgStringParser(JamesDSPLib *jdsp, char *eelCode);
 extern void LiveProgEnable(JamesDSPLib *jdsp);
 extern void LiveProgDisable(JamesDSPLib *jdsp);
 extern void LiveProgProcess(JamesDSPLib *jdsp, size_t n);
+extern void LiveProgNotifySampleRate(JamesDSPLib *jdsp);
+extern int LiveProgSetSlider(JamesDSPLib *jdsp, int index, float value);
+extern float LiveProgGetSlider(JamesDSPLib *jdsp, int index);
+extern int LiveProgGetSliderInfo(JamesDSPLib *jdsp, int index, float *min, float *max, const char **label);
 // DDC
 extern void DDCConstructor(JamesDSPLib *jdsp);
 extern void DDCDestructor(JamesDSPLib *jdsp);

@@ -6,16 +6,156 @@
 #include "eel2/numericSys/codelet.h"
 #include "eel2/ns-eel.h"
 #include "../jdsp_header.h"
+/* Reset the lookahead line and the detector. Only runs when the lookahead
+ * length changes (sample-rate change), never in steady state. */
+static void JLimiterResetState(JamesDSPLib *jdsp)
+{
+	JLimiter *lim = &jdsp->limiter;
+	memset(lim->delayL, 0, sizeof(lim->delayL));
+	memset(lim->delayR, 0, sizeof(lim->delayR));
+	memset(lim->tpL, 0, sizeof(lim->tpL));
+	memset(lim->tpR, 0, sizeof(lim->tpR));
+	lim->delayPos = 0;
+	lim->tpPos = 0;
+	lim->winHead = 0;
+	lim->winTail = 0;
+	lim->sampleCount = 0;
+	lim->gain = 1.0f;
+}
 void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease)
 {
+	JLimiter *lim = &jdsp->limiter;
 	if (msRelease < 1.5)
 		msRelease = 1.5;
-	jdsp->limiter.relCoef = (float)exp(-1000.0 / (msRelease * round((double)jdsp->fs)));
-	jdsp->limiter.threshold = (float)pow(10.0, thresholddB / 20.0);
+	double fs = (jdsp->fs > 0.0f) ? (double)jdsp->fs : 48000.0;
+	lim->relCoef = (float)exp(-1000.0 / (msRelease * round(fs)));
+	lim->threshold = (float)pow(10.0, thresholddB / 20.0);
+	unsigned int lookahead = (unsigned int)(JDSP_LIMITER_LOOKAHEAD_MS * 0.001 * fs + 0.5);
+	if (lookahead < 4)
+		lookahead = 4;
+	if (lookahead > JDSP_LIMITER_MAX_LOOKAHEAD)
+		lookahead = JDSP_LIMITER_MAX_LOOKAHEAD;
+	if (lookahead != lim->lookahead)
+	{
+		lim->lookahead = lookahead;
+		JLimiterResetState(jdsp);
+	}
+	/* Time constant = lookahead / 8: the gain reaches the target well before
+	 * the peak leaves the lookahead line. */
+	float tau = (float)lookahead / 8.0f;
+	lim->attackCoef = (float)(1.0 - exp(-1.0 / (double)tau));
 }
 void JLimiterInit(JamesDSPLib *jdsp)
 {
-	jdsp->limiter.envOverThreshold = 0.0f;
+	JLimiter *lim = &jdsp->limiter;
+	lim->lookahead = 0;
+	lim->threshold = 1.0f;
+	lim->relCoef = 0.0f;
+	lim->attackCoef = 1.0f;
+	JLimiterResetState(jdsp);
+}
+/* 4x true-peak detector (Catmull-Rom). It looks 2 samples ahead of the output,
+ * so the lookahead line has lookahead - 2 samples to ramp the gain down. */
+void JLimiterProcess(JamesDSPLib *jdsp, size_t n)
+{
+	JLimiter *lim = &jdsp->limiter;
+	float *bufL = jdsp->tmpBuffer[0];
+	float *bufR = jdsp->tmpBuffer[1];
+	const float thr = lim->threshold;
+	const float relCoef = lim->relCoef;
+	const float attackCoef = lim->attackCoef;
+	unsigned int lookahead = lim->lookahead;
+	if (lookahead < 4)
+		lookahead = 4;
+	if (lookahead > JDSP_LIMITER_MAX_LOOKAHEAD)
+		lookahead = JDSP_LIMITER_MAX_LOOKAHEAD;
+	unsigned int dp = (lim->delayPos < lookahead) ? lim->delayPos : 0;
+	unsigned int tp = lim->tpPos & 3u;
+	unsigned int winCap = lookahead + 1;
+	unsigned int winHead = lim->winHead;
+	unsigned int winTail = lim->winTail;
+	uint64_t sc = lim->sampleCount;
+	float gain = lim->gain;
+	const float g = jdsp->postGain;
+	for (size_t i = 0; i < n; i++)
+	{
+		float inL = bufL[i] * g;
+		float inR = bufR[i] * g;
+		/* Push the sample and read the four samples around the interval
+		 * [n - 2, n - 1]. */
+		lim->tpL[tp] = inL;
+		lim->tpR[tp] = inR;
+		const unsigned int i0 = (tp + 1) & 3u;
+		const unsigned int i1 = (tp + 2) & 3u;
+		const unsigned int i2 = (tp + 3) & 3u;
+		float y0L = lim->tpL[i0], y1L = lim->tpL[i1], y2L = lim->tpL[i2], y3L = inL;
+		float y0R = lim->tpR[i0], y1R = lim->tpR[i1], y2R = lim->tpR[i2], y3R = inR;
+		float peak = fabsf(y1L);
+		float v = fabsf(y1R);
+		if (v > peak) peak = v;
+		v = fabsf(y2L);
+		if (v > peak) peak = v;
+		v = fabsf(y2R);
+		if (v > peak) peak = v;
+		/* Three sub-samples per interval = 4x oversampling. */
+		v = fabsf(-0.0703125f * y0L + 0.8671875f * y1L + 0.2265625f * y2L - 0.0234375f * y3L);
+		if (v > peak) peak = v;
+		v = fabsf(-0.0703125f * y0R + 0.8671875f * y1R + 0.2265625f * y2R - 0.0234375f * y3R);
+		if (v > peak) peak = v;
+		v = fabsf(-0.0625f * y0L + 0.5625f * y1L + 0.5625f * y2L - 0.0625f * y3L);
+		if (v > peak) peak = v;
+		v = fabsf(-0.0625f * y0R + 0.5625f * y1R + 0.5625f * y2R - 0.0625f * y3R);
+		if (v > peak) peak = v;
+		v = fabsf(-0.0234375f * y0L + 0.2265625f * y1L + 0.8671875f * y2L - 0.0703125f * y3L);
+		if (v > peak) peak = v;
+		v = fabsf(-0.0234375f * y0R + 0.2265625f * y1R + 0.8671875f * y2R - 0.0703125f * y3R);
+		if (v > peak) peak = v;
+		/* Monotonic deque with the largest true peak of the window
+		 * [sc - lookahead, sc]: the target gain never releases before the
+		 * peak has left the delay line. */
+		while (winTail != winHead)
+		{
+			unsigned int prev = (winTail + winCap - 1) % winCap;
+			if (lim->winPeak[prev] <= peak)
+				winTail = prev;
+			else
+				break;
+		}
+		lim->winPeak[winTail] = peak;
+		lim->winIndex[winTail] = sc;
+		winTail = (winTail + 1) % winCap;
+		while (lim->winIndex[winHead] + lookahead < sc)
+			winHead = (winHead + 1) % winCap;
+		float windowPeak = lim->winPeak[winHead];
+		float target = (windowPeak > thr) ? thr / windowPeak : 1.0f;
+		/* Attack ramps down during the lookahead time, release is smooth. */
+		if (target < gain)
+			gain += attackCoef * (target - gain);
+		else
+			gain += relCoef * (target - gain);
+		sc++;
+		/* Output the delayed sample with the smoothed gain. */
+		float outL = lim->delayL[dp] * gain;
+		float outR = lim->delayR[dp] * gain;
+		lim->delayL[dp] = inL;
+		lim->delayR[dp] = inR;
+		if (++dp >= lookahead)
+			dp = 0;
+		/* Failsafe ceiling, only reached on extreme sub-sample transients. */
+		if (outL > thr) outL = thr;
+		else if (outL < -thr) outL = -thr;
+		if (outR > thr) outR = thr;
+		else if (outR < -thr) outR = -thr;
+		bufL[i] = outL;
+		bufR[i] = outR;
+		tp = (tp + 1) & 3u;
+	}
+	lim->delayPos = dp;
+	lim->tpPos = tp;
+	lim->winHead = winHead;
+	lim->winTail = winTail;
+	lim->sampleCount = sc;
+	lim->gain = gain;
 }
 #ifndef M_PI
 #define M_PI 3.14159265358979323846

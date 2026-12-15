@@ -38,6 +38,10 @@ abstract class JamesDspBasePlugin : KoinComponent, AutoCloseable {
                 Constants.ACTION_SAMPLE_RATE_UPDATED -> engine.syncWithPreferences(arrayOf(Constants.PREF_CONVOLVER))
                 Constants.ACTION_PREFERENCES_UPDATED -> engine.syncWithPreferences()
                 Constants.ACTION_SERVICE_RELOAD_LIVEPROG -> engine.syncWithPreferences(arrayOf(Constants.PREF_LIVEPROG))
+                Constants.ACTION_SERVICE_LIVEPROG_SLIDER -> engine.setLiveprogSlider(
+                    intent.getIntExtra(Constants.EXTRA_LIVEPROG_SLIDER_INDEX, 0),
+                    intent.getFloatExtra(Constants.EXTRA_LIVEPROG_SLIDER_VALUE, 0f)
+                )
             }
         }
     }
@@ -49,6 +53,7 @@ abstract class JamesDspBasePlugin : KoinComponent, AutoCloseable {
             addAction(Constants.ACTION_PREFERENCES_UPDATED)
             addAction(Constants.ACTION_SAMPLE_RATE_UPDATED)
             addAction(Constants.ACTION_SERVICE_RELOAD_LIVEPROG)
+            addAction(Constants.ACTION_SERVICE_LIVEPROG_SLIDER)
             addAction(Constants.ACTION_SERVICE_HARD_REBOOT_CORE)
             addAction(Constants.ACTION_SERVICE_SOFT_REBOOT_CORE)
         })

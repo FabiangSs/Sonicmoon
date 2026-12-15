@@ -63,4 +63,27 @@
 
     <color name="black">#000000</color>
 
+    <!-- Liquid glass surfaces (light mode), see values-night/colors.xml -->
+    <color name="glass_surface">#EDF7FAFE</color>
+    <color name="glass_surface_variant">#D1E7F0F9</color>
+    <color name="glass_card">#BFFFFFFF</color>
+    <color name="glass_card_stroke">#99FFFFFF</color>
+    <color name="glass_dialog">#F5FBFDFF</color>
+
+    <!-- Redesign tokens (light mode), see values-night/colors.xml -->
+    <color name="ui_accent">#0A96F0</color>
+    <color name="ui_accent_soft">#E4F3FF</color>
+    <color name="ui_on_accent_soft">#04385C</color>
+    <color name="ui_accent_teal">#22C3A6</color>
+    <color name="ui_background">#F7FAFC</color>
+    <color name="ui_surface">#FFFFFF</color>
+    <color name="ui_surface_variant">#EEF4FA</color>
+    <color name="ui_app_bar">#FCFFFFFF</color>
+    <color name="ui_card">#FFFFFF</color>
+    <color name="ui_card_stroke">#E6EEF6</color>
+    <color name="ui_hairline">#E3ECF4</color>
+    <color name="ui_text_secondary">#565F6B</color>
+    <color name="ui_on_surface">#1C1F24</color>
+    <color name="ui_outline">#DDE3EA</color>
+
 </resources>

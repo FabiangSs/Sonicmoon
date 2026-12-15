@@ -699,6 +699,17 @@ int32_t EffectDSPMainCommand(EffectDSPMain *dspmain, uint32_t cmdCode, uint32_t 
 		if (cep->psize == 4 && cep->vsize == 8)
 		{
 			int32_t cmd = ((int32_t *)cep)[3];
+			if (cmd == 12002) // LiveProg slider: index, then value
+			{
+				int32_t index = ((int32_t *)cep)[4];
+				float value = ((float*)cep)[5];
+				LiveProgSetSlider(&dspmain->jdsp, (int)index, value);
+#ifdef DEBUG
+				LOGI("LiveProg slider %d = %f", index, value);
+#endif
+				*replyData = 0;
+				return 0;
+			}
 			if (cmd == 8888) // Implemented
 			{
 				int32_t times = ((int32_t *)cep)[4];

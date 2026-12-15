@@ -30,8 +30,12 @@ object JamesDspWrapper {
     // Effect config
     external fun setLimiter(self: JamesDspHandle, threshold: Float, release: Float): Boolean
     external fun setPostGain(self: JamesDspHandle, postGain: Float): Boolean
+    external fun setDither(self: JamesDspHandle, mode: Int): Boolean
     external fun setConvolver(self: JamesDspHandle, enable: Boolean, impulseResponse: FloatArray, irChannels: Int, irFrames: Int): Boolean
     external fun setLiveprog(self: JamesDspHandle, enable: Boolean, id: String, liveprogContent: String): Boolean
+    /* Queues sliderN without recompiling the script. The new value is applied
+     * on the audio thread at the next block, which reruns @slider. */
+    external fun setLiveprogSlider(self: JamesDspHandle, index: Int, value: Float): Boolean
 
     // EEL VM utilities
     external fun enumerateEelVariables(self: JamesDspHandle): ArrayList<EelVmVariable>

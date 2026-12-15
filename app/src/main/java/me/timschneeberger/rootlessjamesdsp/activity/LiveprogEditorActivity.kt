@@ -32,7 +32,9 @@ import me.timschneeberger.rootlessjamesdsp.editor.plugin.UndoRedoManager
 import me.timschneeberger.rootlessjamesdsp.editor.syntax.EelLanguage
 import me.timschneeberger.rootlessjamesdsp.editor.widget.SymbolInputView
 import me.timschneeberger.rootlessjamesdsp.interop.JamesDspWrapper
+import me.timschneeberger.rootlessjamesdsp.liveprog.EelDiagnosticsDialog
 import me.timschneeberger.rootlessjamesdsp.liveprog.EelParser
+import me.timschneeberger.rootlessjamesdsp.liveprog.EelScriptAnalyzer
 import me.timschneeberger.rootlessjamesdsp.model.ProcessorMessage
 import me.timschneeberger.rootlessjamesdsp.service.BaseAudioProcessorService
 import me.timschneeberger.rootlessjamesdsp.utils.Constants
@@ -222,6 +224,16 @@ class LiveprogEditorActivity : BaseActivity() {
         isDirty = false
     }
 
+    /* Static check of the text in the editor. No code is compiled or run, so
+     * this is safe on the UI thread and before the script reaches the engine.
+     * It opens the report window and never blocks the editor. */
+    private fun diagnose(always: Boolean) {
+        val report = EelScriptAnalyzer.analyze(codeView.text.toString())
+        if (report.status == EelScriptAnalyzer.Status.READY && !always)
+            return
+        EelDiagnosticsDialog.show(this, report)
+    }
+
     @SuppressLint("SetTextI18n")
     private fun updateName() {
         binding.fileNameText.text = parser.fileName + if(isDirty) "*" else ""
@@ -230,6 +242,16 @@ class LiveprogEditorActivity : BaseActivity() {
     @SuppressLint("ApplySharedPref", "CommitPrefEdits")
     private fun run() {
         save()
+
+        /* A script with errors never reaches the engine. A script with only
+         * warnings runs, and the window tells the user why. */
+        val report = EelScriptAnalyzer.analyze(codeView.text.toString())
+        if (!report.canRun) {
+            EelDiagnosticsDialog.show(this, report)
+            return
+        }
+        if (report.status == EelScriptAnalyzer.Status.WITH_WARNINGS)
+            EelDiagnosticsDialog.show(this, report)
 
         val path = parser.path
         path ?: return
@@ -391,7 +413,12 @@ class LiveprogEditorActivity : BaseActivity() {
                     toast(getString(R.string.editor_cannot_redo))
             }
             R.id.text_run -> run()
-            R.id.text_save -> save()
+            R.id.text_analyze -> diagnose(true)
+            R.id.text_save -> {
+                save()
+                /* Informative only: the file is already saved. */
+                diagnose(false)
+            }
             R.id.fontSize -> changeFontSize()
             R.id.docs -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/james34602/EEL_VM#readme")))
         }
